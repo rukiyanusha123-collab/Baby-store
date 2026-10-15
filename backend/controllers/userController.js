@@ -1,3 +1,4 @@
+
 const User = require('../models/User');
 
 const getMyProfile = async (req, res, next) => {
@@ -16,4 +17,17 @@ const getMyProfile = async (req, res, next) => {
   }
 };
 
-module.exports = { getMyProfile };
+const getAllUsers = async (req, res, next) => {
+  try {
+    const users = await User.find().select('-password');
+
+    res.status(200).json({
+      count: users.length,
+      users
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { getMyProfile, getAllUsers };

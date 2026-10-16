@@ -10,7 +10,7 @@ const {
 } = require('../controllers/productController');
 
 const validate = require('../middlewares/validate');
-const { productSchema } = require('../validators/productValidator');
+const { productSchema } = require('../validations/productValidation');
 const authMiddleware = require('../middlewares/authMiddleware');
 const roleMiddleware = require('../middlewares/roleMiddleware');
 

@@ -9,7 +9,7 @@ const validate = require('../middlewares/validate');
 const {
   registerSchema,
   loginSchema
-} = require('../validators/authValidator');
+} = require('../validations/authValidation');
 
 // Register
 router.post('/register', validate(registerSchema), register);

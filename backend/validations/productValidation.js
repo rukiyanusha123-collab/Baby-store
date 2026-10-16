@@ -6,7 +6,8 @@ const productSchema = Joi.object({
   price: Joi.number().positive().required(),
   category: Joi.string().trim().required(),
   image: Joi.string().allow(''),
-  stock: Joi.number().integer().min(0).default(0)
+  stock: Joi.number().integer().min(0).default(0),
+  isActive: Joi.boolean()
 });
 
 module.exports = { productSchema };

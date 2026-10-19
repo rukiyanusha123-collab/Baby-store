@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 const express = require('express');
@@ -18,9 +17,10 @@ const errorMiddleware = require('./middlewares/errorMiddleware');
 
 // CORS Middleware
 app.use(cors({
-  origin: 'http://localhost:5173',
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  origin: [
+    'http://localhost:5173',
+    'http://localhost:5174'
+  ]
 }));
 
 app.use(express.json());

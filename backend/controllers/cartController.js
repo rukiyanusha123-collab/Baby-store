@@ -5,16 +5,15 @@ const mongoose = require('mongoose');
 // Add Product to Cart
 const addToCart = async (req, res, next) => {
   try {
-    const { productId, quantity } = req.body;
-    const requestedQuantity = quantity === undefined ? 1 : quantity;
+    const { productId, quantity = 1 } = req.body;
 
-    if (!mongoose.isValidObjectId(productId)) {
+    if (!productId || !mongoose.isValidObjectId(productId)) {
       return res.status(400).json({
         message: 'Invalid product ID'
       });
     }
 
-    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
+    if (!Number.isInteger(quantity) || quantity < 1) {
       return res.status(400).json({
         message: 'Quantity must be a positive integer'
       });
@@ -31,7 +30,9 @@ const addToCart = async (req, res, next) => {
       });
     }
 
-    let cart = await Cart.findOne({ user: req.user.id });
+    let cart = await Cart.findOne({
+      user: req.user.id
+    });
 
     if (!cart) {
       cart = new Cart({
@@ -44,15 +45,17 @@ const addToCart = async (req, res, next) => {
       (item) => item.product.toString() === productId
     );
 
-    const newQuantity = existingItem
-      ? existingItem.quantity + requestedQuantity
-      : requestedQuantity;
+    const currentQuantity = existingItem
+      ? existingItem.quantity
+      : 0;
+
+    const newQuantity = currentQuantity + quantity;
 
     if (newQuantity > product.stock) {
       return res.status(400).json({
         message: 'Insufficient stock',
         availableStock: product.stock,
-        currentCartQuantity: existingItem ? existingItem.quantity : 0
+        currentCartQuantity: currentQuantity
       });
     }
 
@@ -61,7 +64,7 @@ const addToCart = async (req, res, next) => {
     } else {
       cart.items.push({
         product: productId,
-        quantity: requestedQuantity
+        quantity
       });
     }
 

@@ -1,12 +1,12 @@
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
-const mongoose = require('mongoose');
 
 // Place Order
 const placeOrder = async (req, res, next) => {
   try {
-    const { shippingAddress } = req.body;
+    const { shippingAddress, buyNow } = req.body;
 
     if (
       typeof shippingAddress !== 'string' ||
@@ -17,47 +17,93 @@ const placeOrder = async (req, res, next) => {
       });
     }
 
-    const cart = await Cart.findOne({ user: req.user.id })
-      .populate('items.product');
-
-    if (!cart || cart.items.length === 0) {
-      return res.status(400).json({
-        message: 'Cart is empty'
-      });
-    }
-
+    let orderItems = [];
     let totalAmount = 0;
-    const orderItems = [];
+    let cart = null;
+    let buyNowProductId = null;
 
-    // Check product availability and stock
-    for (const item of cart.items) {
-      const product = item.product;
+    // Buy Now: Order only the selected product
+    if (buyNow) {
+      const { productId, quantity = 1 } = buyNow;
 
-      if (!product || !product.isActive) {
+      if (!mongoose.Types.ObjectId.isValid(productId)) {
         return res.status(400).json({
-          message: 'A product in your cart is unavailable'
+          message: 'Invalid product ID'
         });
       }
 
-      if (item.quantity > product.stock) {
+      if (!Number.isInteger(quantity) || quantity < 1) {
         return res.status(400).json({
-          message: `Insufficient stock for ${product.name}`,
+          message: 'Quantity must be a positive integer'
+        });
+      }
+
+      const product = await Product.findOne({
+        _id: productId,
+        isActive: true
+      });
+
+      if (!product) {
+        return res.status(404).json({
+          message: 'Product not found or unavailable'
+        });
+      }
+
+      if (quantity > product.stock) {
+        return res.status(400).json({
+          message: 'Insufficient stock',
           availableStock: product.stock
         });
       }
 
-      const price = product.price;
-
-      totalAmount += price * item.quantity;
-
       orderItems.push({
         product: product._id,
-        quantity: item.quantity,
-        price
+        quantity,
+        price: product.price
       });
+
+      totalAmount = product.price * quantity;
+      buyNowProductId = product._id;
+    } else {
+      // Cart Checkout: Order all cart products
+      cart = await Cart.findOne({ user: req.user.id })
+        .populate('items.product');
+
+      if (!cart || cart.items.length === 0) {
+        return res.status(400).json({
+          message: 'Cart is empty'
+        });
+      }
+
+      for (const item of cart.items) {
+        const product = item.product;
+
+        if (!product || !product.isActive) {
+          return res.status(400).json({
+            message: 'A product in your cart is unavailable'
+          });
+        }
+
+        if (item.quantity > product.stock) {
+          return res.status(400).json({
+            message: `Insufficient stock for ${product.name}`,
+            availableStock: product.stock
+          });
+        }
+
+        orderItems.push({
+          product: product._id,
+          quantity: item.quantity,
+          price: product.price
+        });
+
+        totalAmount += product.price * item.quantity;
+      }
     }
 
-    // Reduce stock only when enough stock is still available
+    // Reserve stock safely
+    const updatedProducts = [];
+
     for (const item of orderItems) {
       const updatedProduct = await Product.findOneAndUpdate(
         {
@@ -74,21 +120,60 @@ const placeOrder = async (req, res, next) => {
       );
 
       if (!updatedProduct) {
+        // Restore stock already reduced during this request
+        for (const updated of updatedProducts) {
+          await Product.findByIdAndUpdate(updated.productId, {
+            $inc: { stock: updated.quantity }
+          });
+        }
+
         return res.status(409).json({
-          message: 'Stock changed while placing your order. Please check your cart and try again.'
+          message: 'Stock changed. Please try again.'
         });
       }
+
+      updatedProducts.push({
+        productId: item.product,
+        quantity: item.quantity
+      });
     }
 
-    const order = await Order.create({
-      user: req.user.id,
-      items: orderItems,
-      totalAmount,
-      shippingAddress: shippingAddress.trim()
-    });
+    let order;
 
-    cart.items = [];
-    await cart.save();
+    try {
+      order = await Order.create({
+        user: req.user.id,
+        items: orderItems,
+        totalAmount,
+        shippingAddress: shippingAddress.trim()
+      });
+    } catch (error) {
+      // Restore stock if order creation fails
+      for (const updated of updatedProducts) {
+        await Product.findByIdAndUpdate(updated.productId, {
+          $inc: { stock: updated.quantity }
+        });
+      }
+
+      throw error;
+    }
+
+    // Clear relevant cart items only after order creation succeeds
+    if (cart) {
+      cart.items = [];
+      await cart.save();
+    } else if (buyNowProductId) {
+      const userCart = await Cart.findOne({ user: req.user.id });
+
+      if (userCart) {
+        userCart.items = userCart.items.filter(
+          (item) =>
+            String(item.product) !== String(buyNowProductId)
+        );
+
+        await userCart.save();
+      }
+    }
 
     return res.status(201).json({
       message: 'Order placed successfully',

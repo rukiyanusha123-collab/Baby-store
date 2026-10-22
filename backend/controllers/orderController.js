@@ -3,267 +3,228 @@ const Order = require('../models/Order');
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
 
-// Place Order
-const placeOrder = async (req, res, next) => {
+const placeOrder = async (req, res) => {
+  let reservedProduct = null;
+  let reservedQuantity = 0;
+
   try {
     const { shippingAddress, buyNow } = req.body;
+    const userId = req.user.id || req.user._id;
 
-    if (
-      typeof shippingAddress !== 'string' ||
-      !shippingAddress.trim()
-    ) {
+    if (!shippingAddress || typeof shippingAddress !== 'string') {
       return res.status(400).json({
-        message: 'Shipping address is required'
+        message: 'Please provide a valid shipping address',
       });
     }
 
-    let orderItems = [];
-    let totalAmount = 0;
-    let cart = null;
-    let buyNowProductId = null;
+    // Never order the entire cart automatically.
+    if (!buyNow || !buyNow.productId) {
+      return res.status(400).json({
+        message: 'Please select one product to order',
+      });
+    }
 
-    // Buy Now: Order only the selected product
-    if (buyNow) {
-      const { productId, quantity = 1 } = buyNow;
+    const { productId } = buyNow;
+    const quantity = Number(buyNow.quantity);
 
-      if (!mongoose.Types.ObjectId.isValid(productId)) {
-        return res.status(400).json({
-          message: 'Invalid product ID'
-        });
-      }
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({
+        message: 'Invalid product ID',
+      });
+    }
 
-      if (!Number.isInteger(quantity) || quantity < 1) {
-        return res.status(400).json({
-          message: 'Quantity must be a positive integer'
-        });
-      }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return res.status(400).json({
+        message: 'Please select a valid quantity',
+      });
+    }
 
-      const product = await Product.findOne({
+    const product = await Product.findOne({
+      _id: productId,
+      isActive: true,
+    });
+
+    if (!product) {
+      return res.status(404).json({
+        message: 'Product not found or unavailable',
+      });
+    }
+
+    if (Number(product.stock) < quantity) {
+      return res.status(400).json({
+        message: 'Not enough stock available',
+      });
+    }
+
+    // Reduce stock only for the selected product.
+    reservedProduct = await Product.findOneAndUpdate(
+      {
         _id: productId,
-        isActive: true
+        isActive: true,
+        stock: { $gte: quantity },
+      },
+      {
+        $inc: { stock: -quantity },
+      },
+      { new: true }
+    );
+
+    if (!reservedProduct) {
+      return res.status(400).json({
+        message: 'Stock is no longer available. Please try again.',
       });
+    }
 
-      if (!product) {
-        return res.status(404).json({
-          message: 'Product not found or unavailable'
-        });
-      }
+    reservedQuantity = quantity;
 
-      if (quantity > product.stock) {
-        return res.status(400).json({
-          message: 'Insufficient stock',
-          availableStock: product.stock
-        });
-      }
-
-      orderItems.push({
-        product: product._id,
-        quantity,
-        price: product.price
-      });
-
-      totalAmount = product.price * quantity;
-      buyNowProductId = product._id;
-    } else {
-      // Cart Checkout: Order all cart products
-      cart = await Cart.findOne({ user: req.user.id })
-        .populate('items.product');
-
-      if (!cart || cart.items.length === 0) {
-        return res.status(400).json({
-          message: 'Cart is empty'
-        });
-      }
-
-      for (const item of cart.items) {
-        const product = item.product;
-
-        if (!product || !product.isActive) {
-          return res.status(400).json({
-            message: 'A product in your cart is unavailable'
-          });
-        }
-
-        if (item.quantity > product.stock) {
-          return res.status(400).json({
-            message: `Insufficient stock for ${product.name}`,
-            availableStock: product.stock
-          });
-        }
-
-        orderItems.push({
+    const order = await Order.create({
+      user: userId,
+      items: [
+        {
           product: product._id,
-          quantity: item.quantity,
-          price: product.price
-        });
-
-        totalAmount += product.price * item.quantity;
-      }
-    }
-
-    // Reserve stock safely
-    const updatedProducts = [];
-
-    for (const item of orderItems) {
-      const updatedProduct = await Product.findOneAndUpdate(
-        {
-          _id: item.product,
-          isActive: true,
-          stock: { $gte: item.quantity }
+          quantity,
+          price: product.price,
         },
-        {
-          $inc: { stock: -item.quantity }
-        },
-        {
-          new: true
-        }
-      );
+      ],
+      totalAmount: Number(product.price) * quantity,
+      shippingAddress: shippingAddress.trim(),
+    });
 
-      if (!updatedProduct) {
-        // Restore stock already reduced during this request
-        for (const updated of updatedProducts) {
-          await Product.findByIdAndUpdate(updated.productId, {
-            $inc: { stock: updated.quantity }
-          });
-        }
-
-        return res.status(409).json({
-          message: 'Stock changed. Please try again.'
-        });
-      }
-
-      updatedProducts.push({
-        productId: item.product,
-        quantity: item.quantity
-      });
-    }
-
-    let order;
-
+    // Remove only the ordered product from this user's cart.
+    // Other cart products remain untouched.
     try {
-      order = await Order.create({
-        user: req.user.id,
-        items: orderItems,
-        totalAmount,
-        shippingAddress: shippingAddress.trim()
-      });
-    } catch (error) {
-      // Restore stock if order creation fails
-      for (const updated of updatedProducts) {
-        await Product.findByIdAndUpdate(updated.productId, {
-          $inc: { stock: updated.quantity }
+      const cart = await Cart.findOne({ user: userId });
+
+      if (cart) {
+        cart.items = cart.items.filter((item) => {
+          const cartProductId =
+            item.product?._id || item.product;
+
+          return String(cartProductId) !== String(productId);
         });
+
+        await cart.save();
       }
-
-      throw error;
-    }
-
-    // Clear relevant cart items only after order creation succeeds
-    if (cart) {
-      cart.items = [];
-      await cart.save();
-    } else if (buyNowProductId) {
-      const userCart = await Cart.findOne({ user: req.user.id });
-
-      if (userCart) {
-        userCart.items = userCart.items.filter(
-          (item) =>
-            String(item.product) !== String(buyNowProductId)
-        );
-
-        await userCart.save();
-      }
+    } catch (cartError) {
+      console.error('Cart update after order:', cartError.message);
     }
 
     return res.status(201).json({
       message: 'Order placed successfully',
-      order
+      order,
     });
   } catch (error) {
-    next(error);
+    // Restore stock if order creation fails.
+    if (reservedProduct && reservedQuantity > 0) {
+      try {
+        await Product.findByIdAndUpdate(reservedProduct._id, {
+          $inc: { stock: reservedQuantity },
+        });
+      } catch (stockError) {
+        console.error('Stock restoration failed:', stockError.message);
+      }
+    }
+
+    console.error('Place order error:', error);
+
+    return res.status(500).json({
+      message: 'Unable to place order',
+      error: error.message,
+    });
   }
 };
 
-// Get User Orders
-const getMyOrders = async (req, res, next) => {
+const getMyOrders = async (req, res) => {
   try {
-    const orders = await Order.find({ user: req.user.id })
-      .populate('items.product');
+    const userId = req.user.id || req.user._id;
+
+    const orders = await Order.find({ user: userId })
+      .populate('items.product')
+      .sort({ createdAt: -1 });
 
     return res.status(200).json({
       message: 'Orders fetched successfully',
-      orders
+      orders,
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message: 'Unable to fetch orders',
+      error: error.message,
+    });
   }
 };
 
-// Update Order Status (Admin)
-const updateOrderStatus = async (req, res, next) => {
+const updateOrderStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const { id } = req.params;
 
     const allowedStatuses = [
       'Pending',
       'Processing',
       'Shipped',
       'Delivered',
-      'Cancelled'
+      'Cancelled',
     ];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
-        message: 'Invalid order status'
+        message: 'Invalid order status',
       });
     }
 
     const order = await Order.findByIdAndUpdate(
-      id,
+      req.params.id,
       { status },
       { new: true, runValidators: true }
     );
 
     if (!order) {
       return res.status(404).json({
-        message: 'Order not found'
+        message: 'Order not found',
       });
     }
 
     return res.status(200).json({
       message: 'Order status updated successfully',
-      order
+      order,
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message: 'Unable to update order status',
+      error: error.message,
+    });
   }
 };
 
-// Get Revenue (Admin)
-const getRevenue = async (req, res, next) => {
+const getRevenue = async (req, res) => {
   try {
     const result = await Order.aggregate([
-      {
-        $match: {
-          status: 'Delivered'
-        }
-      },
+      { $match: { status: 'Delivered' } },
       {
         $group: {
           _id: null,
           totalRevenue: { $sum: '$totalAmount' },
-          totalOrders: { $sum: 1 }
-        }
-      }
+          totalOrders: { $sum: 1 },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          totalRevenue: 1,
+          totalOrders: 1,
+        },
+      },
     ]);
 
     return res.status(200).json({
-      totalRevenue: result.length ? result[0].totalRevenue : 0,
-      totalOrders: result.length ? result[0].totalOrders : 0
+      totalRevenue: result[0]?.totalRevenue || 0,
+      totalOrders: result[0]?.totalOrders || 0,
     });
   } catch (error) {
-    next(error);
+    return res.status(500).json({
+      message: 'Unable to calculate revenue',
+      error: error.message,
+    });
   }
 };
 
@@ -271,5 +232,5 @@ module.exports = {
   placeOrder,
   getMyOrders,
   updateOrderStatus,
-  getRevenue
+  getRevenue,
 };

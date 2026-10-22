@@ -1,24 +1,26 @@
-
 const express = require('express');
 const router = express.Router();
-
 const {
   placeOrder,
   getMyOrders,
+  getAllOrders,
   updateOrderStatus,
-  getRevenue
+  getRevenue,
+  getOrderAnalytics,
 } = require('../controllers/orderController');
-
 const authMiddleware = require('../middlewares/authMiddleware');
 const roleMiddleware = require('../middlewares/roleMiddleware');
 
-// Place Order
 router.post('/', authMiddleware, placeOrder);
-
-// Get User Orders
 router.get('/', authMiddleware, getMyOrders);
 
-// Revenue Data (Admin only)
+router.get(
+  '/admin/all',
+  authMiddleware,
+  roleMiddleware('admin'),
+  getAllOrders
+);
+
 router.get(
   '/revenue',
   authMiddleware,
@@ -26,7 +28,13 @@ router.get(
   getRevenue
 );
 
-// Update Order Status (Admin only)
+router.get(
+  '/analytics',
+  authMiddleware,
+  roleMiddleware('admin'),
+  getOrderAnalytics
+);
+
 router.put(
   '/:id/status',
   authMiddleware,

@@ -1,3 +1,4 @@
+
 const User = require('../models/User');
 
 // Get my profile
@@ -20,26 +21,72 @@ const getMyProfile = async (req, res, next) => {
 // Update my profile
 const updateMyProfile = async (req, res, next) => {
   try {
-    const { name, phone, address } = req.body;
+    const {
+      name,
+      phone,
+      house,
+      street,
+      city,
+      district,
+      state,
+      pincode,
+      address,
+    } = req.body;
 
-    if (name !== undefined && !name.trim()) {
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
       return res.status(400).json({
         message: 'Name cannot be empty',
       });
     }
 
+    if (phone !== undefined && typeof phone !== 'string') {
+      return res.status(400).json({
+        message: 'Phone number must be a string',
+      });
+    }
+
+    if (
+      pincode !== undefined &&
+      String(pincode).trim() !== '' &&
+      !/^\d{6}$/.test(String(pincode).trim())
+    ) {
+      return res.status(400).json({
+        message: 'Please enter a valid 6-digit PIN code',
+      });
+    }
+
     const updates = {};
 
-    if (name !== undefined) {
-      updates.name = name.trim();
-    }
+    if (name !== undefined) updates.name = name.trim();
+    if (phone !== undefined) updates.phone = phone.trim();
 
-    if (phone !== undefined) {
-      updates.phone = String(phone).trim();
-    }
+    if (house !== undefined) updates.house = String(house).trim();
+    if (street !== undefined) updates.street = String(street).trim();
+    if (city !== undefined) updates.city = String(city).trim();
+    if (district !== undefined) updates.district = String(district).trim();
+    if (state !== undefined) updates.state = String(state).trim();
+    if (pincode !== undefined) updates.pincode = String(pincode).trim();
 
     if (address !== undefined) {
       updates.address = String(address).trim();
+    } else if (
+      house !== undefined ||
+      street !== undefined ||
+      city !== undefined ||
+      district !== undefined ||
+      state !== undefined ||
+      pincode !== undefined
+    ) {
+      updates.address = [
+        updates.house ?? '',
+        updates.street ?? '',
+        updates.city ?? '',
+        updates.district ?? '',
+        updates.state ?? '',
+        updates.pincode ?? '',
+      ]
+        .filter(Boolean)
+        .join(', ');
     }
 
     const user = await User.findByIdAndUpdate(

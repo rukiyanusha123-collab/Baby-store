@@ -1,3 +1,4 @@
+
 const mongoose = require('mongoose');
 
 const userSchema = new mongoose.Schema(
@@ -19,6 +20,36 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
     phone: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    house: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    street: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    city: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    district: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    state: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    pincode: {
       type: String,
       default: '',
       trim: true,

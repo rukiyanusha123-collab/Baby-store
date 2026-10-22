@@ -1,3 +1,4 @@
+
 require('dotenv').config();
 
 const express = require('express');
@@ -12,25 +13,24 @@ const cartRoutes = require('./routes/cartRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const userRoutes = require('./routes/userRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
-
 const errorMiddleware = require('./middlewares/errorMiddleware');
 
-// CORS Middleware
 app.use(cors({
   origin: [
     'http://localhost:5173',
-    'http://localhost:5174'
-  ]
+    'http://localhost:5174',
+    'http://localhost:5175'
+  ],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
 app.use(express.json());
 
-// Home Route
 app.get('/', (req, res) => {
   res.send('Baby Store Backend is Running!');
 });
 
-// API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
@@ -38,10 +38,8 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 
-// Centralized Error Handling
 app.use(errorMiddleware);
 
-// Start Server after MongoDB connects
 const startServer = async () => {
   try {
     if (!process.env.MONGO_URI) {

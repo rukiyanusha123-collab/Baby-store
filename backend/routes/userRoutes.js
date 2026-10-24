@@ -1,3 +1,4 @@
+
 const express = require('express');
 const router = express.Router();
 
@@ -6,6 +7,7 @@ const {
   updateMyProfile,
   getAllUsers,
   getUserById,
+  toggleUserBlock,
 } = require('../controllers/userController');
 
 const authMiddleware = require('../middlewares/authMiddleware');
@@ -18,6 +20,9 @@ router.patch('/me', authMiddleware, updateMyProfile);
 
 // Get all users
 router.get('/', authMiddleware, getAllUsers);
+
+// Block or unblock a user
+router.patch('/:id/block', authMiddleware, toggleUserBlock);
 
 // Get one user by ID
 router.get('/:id', authMiddleware, getUserById);

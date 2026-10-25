@@ -13,6 +13,7 @@ const authMiddleware = require('../middlewares/authMiddleware');
 // Get my profile
 router.get('/me', authMiddleware, getMyProfile);
 
+
 // Update my profile
 router.patch('/me', authMiddleware, updateMyProfile);
 

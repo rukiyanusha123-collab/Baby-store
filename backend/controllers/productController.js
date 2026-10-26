@@ -1,5 +1,9 @@
 const Product = require('../models/Product');
 
+// Escape special characters before using a value in a regular expression.
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // Create Product
 const createProduct = async (req, res, next) => {
   try {
@@ -7,7 +11,7 @@ const createProduct = async (req, res, next) => {
 
     res.status(201).json({
       message: 'Product created successfully',
-      product
+      product,
     });
   } catch (error) {
     next(error);
@@ -17,45 +21,45 @@ const createProduct = async (req, res, next) => {
 // Get All Active Products with Backend Filtering and Sorting
 const getAllProducts = async (req, res, next) => {
   try {
-    const filter = { isActive: true };
+    const filter = {
+      isActive: true,
+    };
 
     // 1. Category filter
+    // Supports one category or multiple comma-separated categories.
     if (req.query.category) {
-      const categories = req.query.category
+      const categories = String(req.query.category)
         .split(',')
         .map((category) => category.trim())
         .filter(Boolean);
 
-      if (categories.length === 1) {
-        filter.category = {
-          $regex: `^${categories[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
-          $options: 'i'
-        };
-      } else if (categories.length > 1) {
-        filter.category = {
-          $in: categories.map(
-            (category) => new RegExp(
-              `^${category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
-              'i'
-            )
-          )
-        };
+      if (categories.length > 0) {
+        const categoryRegexes = categories.map(
+          (category) =>
+            new RegExp(`^${escapeRegex(category)}$`, 'i')
+        );
+
+        filter.category =
+          categoryRegexes.length === 1
+            ? categoryRegexes[0]
+            : { $in: categoryRegexes };
       }
     }
 
-    // 2. Search by product name or description
-    if (req.query.search) {
-      const searchTerm = req.query.search.trim();
+    // 2. Search by product name, description, or category
+    if (req.query.search !== undefined) {
+      const searchTerm = String(req.query.search).trim();
 
       if (searchTerm) {
-        const escapedSearch = searchTerm.replace(
-          /[.*+?^${}()|[\]\\]/g,
-          '\\$&'
+        const searchRegex = new RegExp(
+          escapeRegex(searchTerm),
+          'i'
         );
 
         filter.$or = [
-          { name: { $regex: escapedSearch, $options: 'i' } },
-          { description: { $regex: escapedSearch, $options: 'i' } }
+          { name: searchRegex },
+          { description: searchRegex },
+          { category: searchRegex },
         ];
       }
     }
@@ -66,13 +70,13 @@ const getAllProducts = async (req, res, next) => {
 
       if (!Number.isFinite(minPrice) || minPrice < 0) {
         return res.status(400).json({
-          message: 'minPrice must be a valid non-negative number'
+          message: 'minPrice must be a valid non-negative number',
         });
       }
 
       filter.price = {
         ...filter.price,
-        $gte: minPrice
+        $gte: minPrice,
       };
     }
 
@@ -82,84 +86,93 @@ const getAllProducts = async (req, res, next) => {
 
       if (!Number.isFinite(maxPrice) || maxPrice < 0) {
         return res.status(400).json({
-          message: 'maxPrice must be a valid non-negative number'
+          message: 'maxPrice must be a valid non-negative number',
         });
       }
 
       filter.price = {
         ...filter.price,
-        $lte: maxPrice
+        $lte: maxPrice,
       };
     }
 
-    // 5. Validate price range
+    // 5. Validate the price range
     if (
       filter.price?.$gte !== undefined &&
       filter.price?.$lte !== undefined &&
       filter.price.$gte > filter.price.$lte
     ) {
       return res.status(400).json({
-        message: 'minPrice cannot be greater than maxPrice'
+        message: 'minPrice cannot be greater than maxPrice',
       });
     }
 
     // 6. Age filter
-    if (req.query.age && req.query.age !== 'All Ages') {
-      const age = req.query.age.trim();
+    if (
+      req.query.age !== undefined &&
+      String(req.query.age).trim() !== '' &&
+      String(req.query.age).trim().toLowerCase() !== 'all ages'
+    ) {
+      const age = String(req.query.age).trim();
 
       filter.age = {
-        $regex: `^${age.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
-        $options: 'i'
+        $regex: `^${escapeRegex(age)}$`,
+        $options: 'i',
       };
     }
 
     // 7. Stock availability filter
-    if (req.query.availability === 'in-stock') {
+    const availability = String(
+      req.query.availability || 'all'
+    ).toLowerCase();
+
+    if (availability === 'in-stock') {
       filter.stock = { $gt: 0 };
-    } else if (req.query.availability === 'out-of-stock') {
+    } else if (availability === 'out-of-stock') {
       filter.stock = { $lte: 0 };
-    } else if (
-      req.query.availability &&
-      req.query.availability !== 'all'
-    ) {
+    } else if (availability !== 'all') {
       return res.status(400).json({
         message: 'Invalid availability option',
         allowedAvailabilityOptions: [
           'all',
           'in-stock',
-          'out-of-stock'
-        ]
+          'out-of-stock',
+        ],
       });
     }
 
     // 8. Sorting options
     const sortOptions = {
       featured: { _id: -1 },
-      'price-low': { price: 1 },
-      'price-high': { price: -1 },
-      name: { name: 1 },
-      'price-asc': { price: 1 },
-      'price-desc': { price: -1 },
-      'name-asc': { name: 1 },
-      'name-desc': { name: -1 },
-      newest: { _id: -1 }
+      newest: { _id: -1 },
+      'price-low': { price: 1, _id: 1 },
+      'price-high': { price: -1, _id: -1 },
+      name: { name: 1, _id: 1 },
+      'name-asc': { name: 1, _id: 1 },
+      'name-desc': { name: -1, _id: -1 },
+      'price-asc': { price: 1, _id: 1 },
+      'price-desc': { price: -1, _id: -1 },
     };
 
-    const sortBy = req.query.sort || 'featured';
+    const sortBy = String(
+      req.query.sort || 'featured'
+    ).toLowerCase();
 
     if (!sortOptions[sortBy]) {
       return res.status(400).json({
         message: 'Invalid sort option',
-        allowedSortOptions: Object.keys(sortOptions)
+        allowedSortOptions: Object.keys(sortOptions),
       });
     }
 
     // 9. Fetch filtered and sorted products from MongoDB
-    const products = await Product.find(filter).sort(sortOptions[sortBy]);
+    const products = await Product.find(filter)
+      .sort(sortOptions[sortBy])
+      .exec();
 
     res.status(200).json({
       count: products.length,
-      products
+      products,
     });
   } catch (error) {
     next(error);
@@ -171,16 +184,18 @@ const getProductById = async (req, res, next) => {
   try {
     const product = await Product.findOne({
       _id: req.params.id,
-      isActive: true
+      isActive: true,
     });
 
     if (!product) {
       return res.status(404).json({
-        message: 'Product not found'
+        message: 'Product not found',
       });
     }
 
-    res.status(200).json({ product });
+    res.status(200).json({
+      product,
+    });
   } catch (error) {
     next(error);
   }
@@ -192,24 +207,24 @@ const updateProduct = async (req, res, next) => {
     const product = await Product.findOneAndUpdate(
       {
         _id: req.params.id,
-        isActive: true
+        isActive: true,
       },
       req.body,
       {
         new: true,
-        runValidators: true
+        runValidators: true,
       }
     );
 
     if (!product) {
       return res.status(404).json({
-        message: 'Product not found'
+        message: 'Product not found',
       });
     }
 
     res.status(200).json({
       message: 'Product updated successfully',
-      product
+      product,
     });
   } catch (error) {
     next(error);
@@ -222,25 +237,25 @@ const deleteProduct = async (req, res, next) => {
     const product = await Product.findOneAndUpdate(
       {
         _id: req.params.id,
-        isActive: true
+        isActive: true,
       },
       {
-        isActive: false
+        isActive: false,
       },
       {
-        new: true
+        new: true,
       }
     );
 
     if (!product) {
       return res.status(404).json({
-        message: 'Product not found'
+        message: 'Product not found',
       });
     }
 
     res.status(200).json({
       message: 'Product deleted successfully',
-      product
+      product,
     });
   } catch (error) {
     next(error);
@@ -252,5 +267,5 @@ module.exports = {
   getAllProducts,
   getProductById,
   updateProduct,
-  deleteProduct
+  deleteProduct,
 };

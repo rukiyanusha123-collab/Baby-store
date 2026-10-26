@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
@@ -28,24 +28,10 @@ function isToyProduct(product) {
     .join(' ')
     .toLowerCase();
 
-  const nameAndDescription = [
-    product.name,
-    product.description,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-
-  const toyKeywords =
+  const keywords =
     /\b(toys?|soft toys?|wooden toys?|learning toys?|activity toys?|musical toys?|building toys?|puzzle toys?|sensory toys?|pretend play|figures?|rattles?|play mats?|blocks?|dolls?|stuffed animals?)\b/i;
 
-  // If the category/type is present, use it to identify toy products.
-  if (category.trim()) {
-    return toyKeywords.test(category);
-  }
-
-  // Fall back to the product name and description if category/type is missing.
-  return toyKeywords.test(nameAndDescription);
+  return keywords.test(category);
 }
 
 function Toys() {
@@ -65,13 +51,42 @@ function Toys() {
 
   const toastTimer = useRef(null);
 
-  // Fetch the latest products from the backend.
+  // Fetch and filter products through the backend API.
   useEffect(() => {
     let cancelled = false;
 
     const loadProducts = async () => {
+      setLoading(true);
+      setLoadError('');
+
       try {
-        const response = await axiosInstance.get('/products');
+        const params = {};
+
+        if (search.trim()) {
+          params.search = search.trim();
+        }
+
+        if (selectedType !== 'All') {
+          params.category = selectedType;
+        } else {
+          params.category = 'Toys';
+        }
+
+        params.maxPrice = maxPrice;
+
+        if (sortBy === 'price-low') {
+          params.sort = 'price-asc';
+        } else if (sortBy === 'price-high') {
+          params.sort = 'price-desc';
+        } else if (sortBy === 'name') {
+          params.sort = 'name-asc';
+        } else {
+          params.sort = 'newest';
+        }
+
+        const response = await axiosInstance.get('/products', {
+          params,
+        });
 
         if (cancelled) return;
 
@@ -84,9 +99,15 @@ function Toys() {
             ...product,
             _id: product._id || product.id,
             name: product.name || 'Baby Toy',
-            description: product.description || 'A little treasure for playtime.',
+            description:
+              product.description || 'A little treasure for playtime.',
             price: Number(product.price) || 0,
-            type: product.type || product.subcategory || product.subCategory || 'Toys',
+            type:
+              product.type ||
+              product.subcategory ||
+              product.subCategory ||
+              product.category ||
+              'Toys',
             age: product.age || 'All Ages',
             image:
               product.image ||
@@ -96,7 +117,14 @@ function Toys() {
           }))
           .filter((product) => product._id);
 
-        setProducts(toyItems);
+        // Age is not currently a field in the backend Product schema.
+        // Until that field is added, this filter is applied to returned data.
+        const ageFilteredProducts =
+          selectedAge === 'All'
+            ? toyItems
+            : toyItems.filter((product) => product.age === selectedAge);
+
+        setProducts(ageFilteredProducts);
         setLoadError('');
       } catch (error) {
         if (cancelled) return;
@@ -105,7 +133,7 @@ function Toys() {
         setProducts([]);
         setLoadError(
           error.response?.data?.message ||
-            'Could not load toys. Please check your connection and try again.'
+            'Could not load toys. Please try again.'
         );
       } finally {
         if (!cancelled) {
@@ -114,12 +142,20 @@ function Toys() {
       }
     };
 
-    loadProducts();
+    const timer = setTimeout(loadProducts, 300);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [retryCount]);
+  }, [
+    retryCount,
+    search,
+    selectedType,
+    selectedAge,
+    maxPrice,
+    sortBy,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -141,72 +177,19 @@ function Toys() {
     }, 3000);
   };
 
-  const toyTypes = useMemo(
-    () => [
-      'All',
-      ...new Set(
-        products
-          .map((product) => product.type)
-          .filter(Boolean)
-      ),
-    ],
-    [products]
-  );
+  const toyTypes = [
+    'All',
+    ...new Set(
+      products.map((product) => product.type).filter(Boolean)
+    ),
+  ];
 
-  const ageGroups = useMemo(
-    () => [
-      'All',
-      ...new Set(
-        products
-          .map((product) => product.age)
-          .filter(Boolean)
-      ),
-    ],
-    [products]
-  );
-
-  const filteredProducts = useMemo(() => {
-    const searchText = search.trim().toLowerCase();
-
-    const result = products.filter((product) => {
-      const matchesSearch =
-        product.name.toLowerCase().includes(searchText) ||
-        product.description.toLowerCase().includes(searchText) ||
-        String(product.type).toLowerCase().includes(searchText) ||
-        String(product.category || '').toLowerCase().includes(searchText);
-
-      const matchesType =
-        selectedType === 'All' || product.type === selectedType;
-
-      const matchesAge =
-        selectedAge === 'All' || product.age === selectedAge;
-
-      const matchesPrice = product.price <= maxPrice;
-
-      return (
-        matchesSearch &&
-        matchesType &&
-        matchesAge &&
-        matchesPrice
-      );
-    });
-
-    if (sortBy === 'price-low') {
-      result.sort((a, b) => a.price - b.price);
-    }
-
-    if (sortBy === 'price-high') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    if (sortBy === 'name') {
-      result.sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    return result;
-  }, [products, search, selectedType, selectedAge, maxPrice, sortBy]);
-
-  const visibleProducts = filteredProducts.slice(0, visibleCount);
+  const ageGroups = [
+    'All',
+    ...new Set(
+      products.map((product) => product.age).filter(Boolean)
+    ),
+  ];
 
   const clearFilters = () => {
     setSearch('');
@@ -228,7 +211,7 @@ function Toys() {
       });
 
       window.dispatchEvent(new Event('cartUpdated'));
-      showToast(`${product.name} added to cart!`, 'success');
+      showToast(`${product.name} added to cart!`);
     } catch (error) {
       showToast(
         error.response?.data?.message ||
@@ -262,23 +245,22 @@ function Toys() {
       );
 
       window.dispatchEvent(new Event('wishlistUpdated'));
-      showToast(`${product.name} added to wishlist!`, 'success');
+      showToast(`${product.name} added to wishlist!`);
     } catch {
       showToast('Could not update wishlist. Please try again.', 'error');
     }
   };
 
   const retryLoading = () => {
-    setLoading(true);
-    setLoadError('');
     setRetryCount((count) => count + 1);
   };
+
+  const visibleProducts = products.slice(0, visibleCount);
 
   return (
     <div className="min-h-screen bg-[#fffaf0] text-[#45382d]">
       <Navbar />
 
-      {/* Toast notification */}
       {toast && (
         <div className="pointer-events-none fixed right-4 top-24 z-[100] w-[calc(100%-2rem)] max-w-sm sm:right-6">
           <div
@@ -453,7 +435,7 @@ function Toys() {
         <div className="mb-5 flex items-center justify-between gap-3">
           <p className="text-sm text-[#847466]">
             <span className="font-bold text-[#45382d]">
-              {filteredProducts.length}
+              {products.length}
             </span>{' '}
             little finds
           </p>
@@ -466,7 +448,9 @@ function Toys() {
         {loading ? (
           <div className="rounded-2xl border border-[#eadcc9] bg-white px-5 py-16 text-center">
             <div className="mb-3 animate-bounce text-4xl">🧸</div>
-            <h2 className="text-lg font-bold">Finding little treasures...</h2>
+            <h2 className="text-lg font-bold">
+              Finding little treasures...
+            </h2>
             <p className="mt-2 text-sm text-[#847466]">
               Please wait while we load the latest toys.
             </p>
@@ -474,10 +458,10 @@ function Toys() {
         ) : loadError ? (
           <div className="rounded-2xl border border-dashed border-[#d9c3a7] bg-white px-5 py-16 text-center">
             <div className="mb-3 text-4xl">🌷</div>
-            <h2 className="text-lg font-bold">We couldn't load the toys</h2>
-            <p className="mt-2 text-sm text-[#847466]">
-              {loadError}
-            </p>
+            <h2 className="text-lg font-bold">
+              We couldn't load the toys
+            </h2>
+            <p className="mt-2 text-sm text-[#847466]">{loadError}</p>
 
             <button
               type="button"
@@ -552,7 +536,6 @@ function Toys() {
                       </span>
                     </div>
 
-                    {/* Cart and Wishlist buttons */}
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -578,10 +561,10 @@ function Toys() {
               ))}
             </div>
 
-            {visibleCount < filteredProducts.length && (
+            {visibleCount < products.length && (
               <div className="mt-10 flex flex-col items-center">
                 <p className="mb-3 text-xs text-[#847466]">
-                  Showing {visibleProducts.length} of {filteredProducts.length}
+                  Showing {visibleProducts.length} of {products.length}
                 </p>
 
                 <button
@@ -594,37 +577,34 @@ function Toys() {
               </div>
             )}
 
-            {visibleCount >= filteredProducts.length &&
-              filteredProducts.length > 8 && (
-                <div className="mt-8 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVisibleCount(8);
-                      window.scrollTo({
-                        top: 0,
-                        behavior: 'smooth',
-                      });
-                    }}
-                    className="text-sm font-semibold text-[#a66b45] hover:underline"
-                  >
-                    Show Less
-                  </button>
-                </div>
-              )}
+            {visibleCount >= products.length && products.length > 8 && (
+              <div className="mt-8 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVisibleCount(8);
+                    window.scrollTo({
+                      top: 0,
+                      behavior: 'smooth',
+                    });
+                  }}
+                  className="text-sm font-semibold text-[#a66b45] hover:underline"
+                >
+                  Show Less
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <div className="rounded-2xl border border-dashed border-[#d9c3a7] bg-white px-5 py-16 text-center">
             <div className="mb-3 text-4xl">🧸</div>
 
             <h2 className="text-lg font-bold">
-              {products.length === 0 ? 'No toys available yet' : 'No toys found'}
+              No toys found
             </h2>
 
             <p className="mt-2 text-sm text-[#847466]">
-              {products.length === 0
-                ? 'Toys added to the store will appear here.'
-                : 'Try a different search or clear your filters.'}
+              Try a different search or clear your filters.
             </p>
 
             <button

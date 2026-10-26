@@ -1,4 +1,3 @@
-
 const Product = require('../models/Product');
 
 // Create Product
@@ -15,33 +14,50 @@ const createProduct = async (req, res, next) => {
   }
 };
 
-// Get All Active Products with Filtering and Sorting
+// Get All Active Products with Backend Filtering and Sorting
 const getAllProducts = async (req, res, next) => {
   try {
     const filter = { isActive: true };
 
     // 1. Category filter
     if (req.query.category) {
-      filter.category = {
-        $regex: `^${req.query.category.trim()}$`,
-        $options: 'i'
-      };
+      const categories = req.query.category
+        .split(',')
+        .map((category) => category.trim())
+        .filter(Boolean);
+
+      if (categories.length === 1) {
+        filter.category = {
+          $regex: `^${categories[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+          $options: 'i'
+        };
+      } else if (categories.length > 1) {
+        filter.category = {
+          $in: categories.map(
+            (category) => new RegExp(
+              `^${category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+              'i'
+            )
+          )
+        };
+      }
     }
 
     // 2. Search by product name or description
     if (req.query.search) {
       const searchTerm = req.query.search.trim();
 
-      // Escape special regex characters
-      const escapedSearch = searchTerm.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        '\\$&'
-      );
+      if (searchTerm) {
+        const escapedSearch = searchTerm.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          '\\$&'
+        );
 
-      filter.$or = [
-        { name: { $regex: escapedSearch, $options: 'i' } },
-        { description: { $regex: escapedSearch, $options: 'i' } }
-      ];
+        filter.$or = [
+          { name: { $regex: escapedSearch, $options: 'i' } },
+          { description: { $regex: escapedSearch, $options: 'i' } }
+        ];
+      }
     }
 
     // 3. Minimum price filter
@@ -87,8 +103,41 @@ const getAllProducts = async (req, res, next) => {
       });
     }
 
-    // 6. Sorting options
+    // 6. Age filter
+    if (req.query.age && req.query.age !== 'All Ages') {
+      const age = req.query.age.trim();
+
+      filter.age = {
+        $regex: `^${age.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+        $options: 'i'
+      };
+    }
+
+    // 7. Stock availability filter
+    if (req.query.availability === 'in-stock') {
+      filter.stock = { $gt: 0 };
+    } else if (req.query.availability === 'out-of-stock') {
+      filter.stock = { $lte: 0 };
+    } else if (
+      req.query.availability &&
+      req.query.availability !== 'all'
+    ) {
+      return res.status(400).json({
+        message: 'Invalid availability option',
+        allowedAvailabilityOptions: [
+          'all',
+          'in-stock',
+          'out-of-stock'
+        ]
+      });
+    }
+
+    // 8. Sorting options
     const sortOptions = {
+      featured: { _id: -1 },
+      'price-low': { price: 1 },
+      'price-high': { price: -1 },
+      name: { name: 1 },
       'price-asc': { price: 1 },
       'price-desc': { price: -1 },
       'name-asc': { name: 1 },
@@ -96,7 +145,7 @@ const getAllProducts = async (req, res, next) => {
       newest: { _id: -1 }
     };
 
-    const sortBy = req.query.sort || 'newest';
+    const sortBy = req.query.sort || 'featured';
 
     if (!sortOptions[sortBy]) {
       return res.status(400).json({
@@ -105,7 +154,7 @@ const getAllProducts = async (req, res, next) => {
       });
     }
 
-    // 7. Fetch filtered and sorted products from MongoDB
+    // 9. Fetch filtered and sorted products from MongoDB
     const products = await Product.find(filter).sort(sortOptions[sortBy]);
 
     res.status(200).json({

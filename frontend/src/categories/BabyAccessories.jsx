@@ -33,6 +33,7 @@ function BabyAccessories() {
   const [wishlist, setWishlist] = useState([]);
   const [toast, setToast] = useState('');
   const [busyProduct, setBusyProduct] = useState('');
+
   const toastTimerRef = useRef(null);
 
   const showToast = useCallback((message) => {
@@ -47,11 +48,32 @@ function BabyAccessories() {
     }, 2800);
   }, []);
 
+  // Fetch products with backend search, price filtering and sorting.
   const loadProducts = useCallback(async (signal) => {
     if (signal?.aborted) return;
 
     try {
-      const response = await axiosInstance.get('/products', { signal });
+      const params = {
+        category: 'Baby Accessories',
+        maxPrice,
+      };
+
+      if (search.trim()) {
+        params.search = search.trim();
+      }
+
+      if (sortBy === 'price-low') {
+        params.sort = 'price-asc';
+      } else if (sortBy === 'price-high') {
+        params.sort = 'price-desc';
+      } else if (sortBy === 'name') {
+        params.sort = 'name-asc';
+      }
+
+      const response = await axiosInstance.get('/products', {
+        params,
+        signal,
+      });
 
       if (signal?.aborted) return;
 
@@ -78,27 +100,31 @@ function BabyAccessories() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [search, maxPrice, sortBy]);
 
-  // Fetch products without directly calling the function
-  // inside the effect body.
-    useEffect(() => {
-      const controller = new AbortController();
+  // Fetch products when search, price or sorting changes.
+  // Loading is enabled through event handlers instead of directly in this effect.
+  useEffect(() => {
+    const controller = new AbortController();
 
-      const initialLoadId = setTimeout(() => {
-        loadProducts(controller.signal);
-      }, 0);
+    const timerId = setTimeout(() => {
+      loadProducts(controller.signal);
+    }, search.trim() ? 350 : 0);
 
-      const intervalId = setInterval(() => {
-        loadProducts(controller.signal);
-      }, REFRESH_INTERVAL);
+    return () => {
+      controller.abort();
+      clearTimeout(timerId);
+    };
+  }, [loadProducts, search]);
 
-      return () => {
-        controller.abort();
-        clearTimeout(initialLoadId);
-        clearInterval(intervalId);
-      };
-    }, [loadProducts]);
+  // Refresh products every 15 seconds.
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      loadProducts();
+    }, REFRESH_INTERVAL);
+
+    return () => clearInterval(intervalId);
+  }, [loadProducts]);
 
   // Clear the toast timer when the component unmounts.
   useEffect(() => {
@@ -152,21 +178,9 @@ function BabyAccessories() {
     };
   }, [isAuthenticated]);
 
-  // Search, filter and sort products.
+  // Apply age filtering to products returned by the backend.
   const filteredProducts = useMemo(() => {
-    let result = products.filter((product) => {
-      const searchText = search.trim().toLowerCase();
-
-      const matchesSearch =
-        `${product.name || ''} ${product.description || ''} ${
-          product.category || ''
-        }`
-          .toLowerCase()
-          .includes(searchText);
-
-      const matchesPrice =
-        Number(product.price || 0) <= Number(maxPrice);
-
+    return products.filter((product) => {
       const age = String(product.age || '');
 
       const matchesAge =
@@ -179,32 +193,11 @@ function BabyAccessories() {
         (ageFilter === '1–4 Years' &&
           /1.?4 Years/i.test(age));
 
-      return matchesSearch && matchesPrice && matchesAge;
+      return matchesAge;
     });
+  }, [products, ageFilter]);
 
-    if (sortBy === 'price-low') {
-      result = [...result].sort(
-        (a, b) => Number(a.price) - Number(b.price)
-      );
-    }
-
-    if (sortBy === 'price-high') {
-      result = [...result].sort(
-        (a, b) => Number(b.price) - Number(a.price)
-      );
-    }
-
-    if (sortBy === 'name') {
-      result = [...result].sort((a, b) =>
-        String(a.name || '').localeCompare(
-          String(b.name || '')
-        )
-      );
-    }
-
-    return result;
-  }, [products, search, maxPrice, ageFilter, sortBy]);
-    // Add product to cart.
+  // Add product to cart.
   const addToCart = async (product) => {
     if (!isAuthenticated) {
       showToast('Please sign in to add items to your cart.');
@@ -241,6 +234,7 @@ function BabyAccessories() {
     }
 
     const alreadySaved = wishlist.includes(product._id);
+
     setBusyProduct(product._id);
 
     try {
@@ -253,6 +247,7 @@ function BabyAccessories() {
       }
 
       const response = await axiosInstance.get('/wishlist');
+
       const savedProducts =
         response.data?.wishlist?.products || [];
 
@@ -288,6 +283,7 @@ function BabyAccessories() {
     setAgeFilter('All Ages');
     setSortBy('featured');
     setVisibleCount(ITEMS_PER_PAGE);
+    setLoading(true);
   };
 
   return (
@@ -361,6 +357,7 @@ function BabyAccessories() {
               onChange={(event) => {
                 setSearch(event.target.value);
                 setVisibleCount(ITEMS_PER_PAGE);
+                setLoading(true);
               }}
               placeholder="Search baby accessories..."
               aria-label="Search baby accessories"
@@ -380,7 +377,11 @@ function BabyAccessories() {
 
           <select
             value={sortBy}
-            onChange={(event) => setSortBy(event.target.value)}
+            onChange={(event) => {
+              setSortBy(event.target.value);
+              setVisibleCount(ITEMS_PER_PAGE);
+              setLoading(true);
+            }}
             aria-label="Sort products"
             className="rounded-2xl border border-[#f0e5d2] bg-white px-4 py-3 text-sm outline-none focus:border-[#d6b58b]"
           >
@@ -411,6 +412,7 @@ function BabyAccessories() {
                 onChange={(event) => {
                   setMaxPrice(event.target.value);
                   setVisibleCount(ITEMS_PER_PAGE);
+                  setLoading(true);
                 }}
                 className="w-full rounded-xl border border-[#f0e5d2] bg-[#fffdf8] px-3 py-3 text-sm outline-none"
               >
@@ -475,10 +477,11 @@ function BabyAccessories() {
           </span>
         </div>
 
-                {/* Loading state */}
+        {/* Loading state */}
         {loading ? (
           <div className="rounded-3xl border border-[#f0e5d2] bg-white px-6 py-16 text-center">
             <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-[#f0e5d2] border-t-[#c69b6d]" />
+
             <p className="mt-4 text-sm text-[#9a8977]">
               Loading accessories...
             </p>
@@ -622,7 +625,6 @@ function BabyAccessories() {
             )}
           </>
         ) : (
-          /* Empty state */
           <div className="rounded-3xl border border-[#f0e5d2] bg-white px-6 py-16 text-center">
             <p className="text-4xl">🌼</p>
 

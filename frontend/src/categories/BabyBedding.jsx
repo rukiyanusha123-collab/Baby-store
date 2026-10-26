@@ -1,5 +1,3 @@
-// src/categories/BabyBedding.jsx
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
@@ -10,7 +8,12 @@ import { useAuth } from '../context/useAuth.js';
 const REFRESH_INTERVAL = 15000;
 const ITEMS_PER_PAGE = 8;
 const BEDDING_CATEGORY = 'Bedding';
-const money = (price) => `$${Number(price || 0).toFixed(2)}`;
+
+const money = (price) =>
+  `₹${Number(price || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 const getProductList = (data) => {
   if (Array.isArray(data)) return data;
@@ -41,20 +44,20 @@ function BabyBedding() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [maxPrice, setMaxPrice] = useState('100');
+  const [maxPrice, setMaxPrice] = useState('');
   const [selectedAge, setSelectedAge] = useState('All Ages');
   const [availability, setAvailability] = useState('All Products');
   const [sortBy, setSortBy] = useState('featured');
   const [showAll, setShowAll] = useState(false);
   const [message, setMessage] = useState('');
   const [wishlist, setWishlist] = useState([]);
-  const [wishlistLoading, setWishlistLoading] = useState(true);
+  const [wishlistLoading, setWishlistLoading] = useState(false);
   const [busyProduct, setBusyProduct] = useState(null);
 
   const toastTimerRef = useRef(null);
   const requestIdRef = useRef(0);
 
-  // Fetch products from the backend with filter and sort parameters.
+  // Fetch products with backend filtering and sorting.
   const loadProducts = useCallback(async (signal) => {
     if (signal?.aborted) return;
 
@@ -78,7 +81,11 @@ function BabyBedding() {
         params.search = search.trim();
       }
 
-      if (maxPrice !== '' && Number(maxPrice) >= 0) {
+      if (
+        maxPrice !== '' &&
+        Number.isFinite(Number(maxPrice)) &&
+        Number(maxPrice) >= 0
+      ) {
         params.maxPrice = Number(maxPrice);
       }
 
@@ -100,10 +107,13 @@ function BabyBedding() {
 
       const productList = getProductList(response.data);
 
-      // Only prepare the response data here.
-      // Filtering and sorting are handled by the backend.
       const result = productList
-        .filter((product) => product && product.isActive !== false)
+        .filter(
+          (product) =>
+            product &&
+            product.isActive !== false &&
+            product.isActive !== 0
+        )
         .map((product) => ({
           ...product,
           _id: product._id || product.id,
@@ -131,7 +141,6 @@ function BabyBedding() {
       }
 
       setProducts(result);
-      setLoadError('');
     } catch (error) {
       if (
         !signal?.aborted &&
@@ -153,7 +162,7 @@ function BabyBedding() {
     }
   }, [search, maxPrice, selectedAge, availability, sortBy]);
 
-  // Load products when filters change and refresh every 15 seconds.
+  // Fetch products whenever the filters change.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -173,7 +182,7 @@ function BabyBedding() {
     };
   }, [loadProducts]);
 
-  // Show a temporary notification.
+  // Display a temporary notification.
   const notify = useCallback((text) => {
     setMessage(text);
 
@@ -187,7 +196,6 @@ function BabyBedding() {
     }, 2500);
   }, []);
 
-  // Clear the notification timer when the page unmounts.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
@@ -197,70 +205,74 @@ function BabyBedding() {
   }, []);
 
   // Load the signed-in user's wishlist.
-  const loadWishlist = useCallback(async () => {
+  const loadWishlist = useCallback(async (signal) => {
     if (!isAuthenticated) {
       setWishlist([]);
       setWishlistLoading(false);
       return;
     }
 
+    if (signal?.aborted) return;
+
     setWishlistLoading(true);
 
     try {
-      const response = await axiosInstance.get('/wishlist');
-      setWishlist(getWishlistProducts(response.data));
+      const response = await axiosInstance.get('/wishlist', {
+        signal,
+      });
+
+      if (!signal?.aborted) {
+        setWishlist(getWishlistProducts(response.data));
+      }
     } catch (error) {
       if (
+        !signal?.aborted &&
+        error.code !== 'ERR_CANCELED' &&
         error.response?.status !== 401 &&
         error.response?.status !== 403
       ) {
         console.error('Could not load wishlist:', error);
       }
     } finally {
-      setWishlistLoading(false);
+      if (!signal?.aborted) {
+        setWishlistLoading(false);
+      }
     }
   }, [isAuthenticated]);
 
+  // Load wishlist without directly updating state in the effect body.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
-    const load = async () => {
-      if (!isAuthenticated) {
-        setWishlist([]);
-        setWishlistLoading(false);
-        return;
-      }
-
-      try {
-        const response = await axiosInstance.get('/wishlist');
-
-        if (!cancelled) {
-          setWishlist(getWishlistProducts(response.data));
-        }
-      } catch (error) {
-        if (
-          !cancelled &&
-          error.response?.status !== 401 &&
-          error.response?.status !== 403
-        ) {
-          console.error('Could not load wishlist:', error);
-        }
-      } finally {
-        if (!cancelled) {
-          setWishlistLoading(false);
-        }
-      }
-    };
-
-    const timerId = setTimeout(load, 0);
+    const timerId = setTimeout(() => {
+      loadWishlist(controller.signal);
+    }, 0);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timerId);
     };
-  }, [isAuthenticated]);
+  }, [loadWishlist]);
 
-  // The backend already filters and sorts these products.
+  // Refresh wishlist when another component changes it.
+  useEffect(() => {
+    const handleWishlistUpdate = () => {
+      loadWishlist();
+    };
+
+    window.addEventListener(
+      'wishlistUpdated',
+      handleWishlistUpdate
+    );
+
+    return () => {
+      window.removeEventListener(
+        'wishlistUpdated',
+        handleWishlistUpdate
+      );
+    };
+  }, [loadWishlist]);
+
   const filteredProducts = products;
 
   const visibleProducts = showAll
@@ -327,7 +339,9 @@ function BabyBedding() {
 
     try {
       if (exists) {
-        await axiosInstance.delete(`/wishlist/${product._id}`);
+        await axiosInstance.delete(
+          `/wishlist/${product._id}`
+        );
       } else {
         await axiosInstance.post('/wishlist', {
           productId: product._id,
@@ -363,7 +377,7 @@ function BabyBedding() {
   // Reset all filters and sorting.
   const resetFilters = () => {
     setSearch('');
-    setMaxPrice('100');
+    setMaxPrice('');
     setSelectedAge('All Ages');
     setAvailability('All Products');
     setSortBy('featured');
@@ -423,6 +437,7 @@ function BabyBedding() {
             className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
           >
             <span>{loadError}</span>
+
             <button
               type="button"
               onClick={retryLoading}
@@ -454,7 +469,9 @@ function BabyBedding() {
 
           <button
             type="button"
-            onClick={() => setShowFilters((current) => !current)}
+            onClick={() =>
+              setShowFilters((current) => !current)
+            }
             className="rounded-2xl border border-[#dce9dc] bg-[#edf6e9] px-5 py-3 text-sm font-semibold transition hover:bg-[#e1efdf]"
           >
             {showFilters ? 'Hide Filters −' : 'Show Filters +'}
@@ -483,7 +500,7 @@ function BabyBedding() {
                 className="mb-2 block text-sm font-semibold"
                 htmlFor="bedding-price"
               >
-                Maximum price ($)
+                Maximum price (₹)
               </label>
 
               <input
@@ -495,6 +512,7 @@ function BabyBedding() {
                   setMaxPrice(event.target.value);
                   setShowAll(false);
                 }}
+                placeholder="No maximum"
                 className="w-full rounded-xl border border-[#dce9dc] bg-white px-3 py-2.5 outline-none focus:border-[#9ab79c]"
               />
             </div>
@@ -576,7 +594,8 @@ function BabyBedding() {
 
             {!loading && (
               <p className="text-sm text-[#718b76]">
-                Showing {visibleProducts.length} of {filteredProducts.length}
+                Showing {visibleProducts.length} of{' '}
+                {filteredProducts.length}
               </p>
             )}
           </div>
@@ -589,6 +608,7 @@ function BabyBedding() {
                   className="animate-pulse overflow-hidden rounded-3xl border border-[#e0ecdf] bg-white"
                 >
                   <div className="aspect-[4/4.2] bg-[#eaf2e7]" />
+
                   <div className="space-y-3 p-4">
                     <div className="h-3 w-1/3 rounded bg-[#eaf2e7]" />
                     <div className="h-4 w-4/5 rounded bg-[#eaf2e7]" />
@@ -607,9 +627,9 @@ function BabyBedding() {
               </h3>
 
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#7b8b7e]">
-                We couldn't find products in the Baby Bedding category
-                matching your search or filters. Try another search or
-                clear your filters.
+                We couldn't find products in the Bedding category
+                matching your search or filters. Try another search
+                or clear your filters.
               </p>
 
               <button
@@ -628,7 +648,8 @@ function BabyBedding() {
 
                   const isWishlisted = wishlist.some(
                     (item) =>
-                      String(item?._id || item?.productId) === productId
+                      String(item?._id || item?.productId) ===
+                      productId
                   );
 
                   const isBusy = busyProduct === product._id;
@@ -646,13 +667,16 @@ function BabyBedding() {
                           aria-label={`View ${product.name}`}
                         >
                           <img
-                            src={product.image || '/placeholder.png'}
+                            src={
+                              product.image || '/placeholder.png'
+                            }
                             alt={product.name}
                             loading="lazy"
                             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                             onError={(event) => {
                               event.currentTarget.onerror = null;
-                              event.currentTarget.src = '/placeholder.png';
+                              event.currentTarget.src =
+                                '/placeholder.png';
                             }}
                           />
                         </Link>
@@ -664,7 +688,10 @@ function BabyBedding() {
                         <button
                           type="button"
                           onClick={() => toggleWishlist(product)}
-                          disabled={isBusy || wishlistLoading}
+                          disabled={
+                            isBusy ||
+                            (wishlistLoading && isAuthenticated)
+                          }
                           aria-label={
                             isWishlisted
                               ? `Remove ${product.name} from wishlist`
@@ -759,10 +786,14 @@ function BabyBedding() {
                 <div className="mt-9 flex justify-center">
                   <button
                     type="button"
-                    onClick={() => setShowAll((current) => !current)}
+                    onClick={() =>
+                      setShowAll((current) => !current)
+                    }
                     className="rounded-full border border-[#cadcc7] bg-white px-8 py-3 text-sm font-bold text-[#526e55] transition hover:bg-[#edf6e9]"
                   >
-                    {showAll ? 'Show Less' : 'Explore All Bedding'}
+                    {showAll
+                      ? 'Show Less'
+                      : 'Explore All Bedding'}
                   </button>
                 </div>
               )}

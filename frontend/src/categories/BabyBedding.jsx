@@ -58,30 +58,12 @@ function BabyBedding() {
 
   const toastTimerRef = useRef(null);
 
-  // Fetch products from the backend using search, price and sort parameters.
+  // Load current products from the backend.
   const loadProducts = useCallback(async (signal) => {
     if (signal?.aborted) return;
 
     try {
-      const params = {
-        category: 'Baby Bedding',
-        maxPrice: maxPrice === '' ? undefined : maxPrice,
-      };
-
-      if (search.trim()) {
-        params.search = search.trim();
-      }
-
-      if (sortBy === 'price-low') {
-        params.sort = 'price-asc';
-      } else if (sortBy === 'price-high') {
-        params.sort = 'price-desc';
-      } else if (sortBy === 'name') {
-        params.sort = 'name-asc';
-      }
-
       const response = await axiosInstance.get('/products', {
-        params,
         signal,
       });
 
@@ -113,29 +95,25 @@ function BabyBedding() {
         setLoading(false);
       }
     }
-  }, [search, maxPrice, sortBy]);
+  }, []);
 
-  // Fetch products when search, price or sorting changes.
+  // Fetch initially and refresh products every 15 seconds.
   useEffect(() => {
     const controller = new AbortController();
 
-    const timerId = setTimeout(() => {
+    const initialLoadId = setTimeout(() => {
       loadProducts(controller.signal);
-    }, search.trim() ? 350 : 0);
+    }, 0);
+
+    const intervalId = setInterval(() => {
+      loadProducts(controller.signal);
+    }, REFRESH_INTERVAL);
 
     return () => {
       controller.abort();
-      clearTimeout(timerId);
+      clearTimeout(initialLoadId);
+      clearInterval(intervalId);
     };
-  }, [loadProducts, search]);
-
-  // Refresh products periodically.
-  useEffect(() => {
-    const intervalId = setInterval(() => {
-      loadProducts();
-    }, REFRESH_INTERVAL);
-
-    return () => clearInterval(intervalId);
   }, [loadProducts]);
 
   // Show temporary notification messages.
@@ -152,7 +130,7 @@ function BabyBedding() {
     }, 2500);
   }, []);
 
-  // Clear notification timer on unmount.
+  // Clear the notification timer when leaving the page.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
@@ -161,14 +139,14 @@ function BabyBedding() {
     };
   }, []);
 
-  // Load wishlist items.
+  // Load wishlist items for the signed-in user.
   useEffect(() => {
     let cancelled = false;
 
     const loadWishlist = async () => {
       if (!isAuthenticated) {
         setWishlist([]);
-        setWishlistLoading(false);
+        setWishlistLoading(false);  
         return;
       }
 
@@ -210,15 +188,26 @@ function BabyBedding() {
     };
   }, [isAuthenticated]);
 
-  // Apply age and stock availability filters.
-  // Search, maximum price and sorting are handled by the backend.
+  // Search, filter and sort the latest backend products.
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
+    let result = products.filter((product) => {
+      const searchText = search.trim().toLowerCase();
+
+      const matchesSearch =
+        `${product.name || ''} ${product.category || ''} ${
+          product.description || ''
+        }`
+          .toLowerCase()
+          .includes(searchText);
+
+      const matchesPrice =
+        Number(product.price || 0) <= Number(maxPrice || 0);
+
       const age = String(product.age || '');
 
       const matchesAge =
         selectedAge === 'All Ages' ||
-        age.includes(selectedAge) ||
+        age === selectedAge ||
         (selectedAge === '0–12 Months' &&
           /0\s*[–-]\s*12 Months/i.test(age)) ||
         (selectedAge === '12–24 Months' &&
@@ -233,15 +222,43 @@ function BabyBedding() {
         (availability === 'In Stock' && stock > 0) ||
         (availability === 'Out of Stock' && stock <= 0);
 
-      return matchesAge && matchesAvailability;
+      return (
+        matchesSearch &&
+        matchesPrice &&
+        matchesAge &&
+        matchesAvailability
+      );
     });
-  }, [products, selectedAge, availability]);
+
+    if (sortBy === 'price-low') {
+      result = [...result].sort(
+        (a, b) => Number(a.price) - Number(b.price)
+      );
+    } else if (sortBy === 'price-high') {
+      result = [...result].sort(
+        (a, b) => Number(b.price) - Number(a.price)
+      );
+    } else if (sortBy === 'name') {
+      result = [...result].sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''))
+      );
+    }
+
+    return result;
+  }, [
+    products,
+    search,
+    maxPrice,
+    selectedAge,
+    availability,
+    sortBy,
+  ]);
 
   const visibleProducts = showAll
     ? filteredProducts
     : filteredProducts.slice(0, ITEMS_PER_PAGE);
 
-  // Add product to cart.
+      // Add product to cart.
   const addToCart = async (product) => {
     if (!isAuthenticated) {
       notify('Please sign in to add items to your cart.');
@@ -274,7 +291,7 @@ function BabyBedding() {
     }
   };
 
-  // Add or remove product from wishlist.
+  // Add or remove a product from wishlist.
   const toggleWishlist = async (product) => {
     if (!isAuthenticated) {
       notify('Please sign in to use your wishlist.');
@@ -302,7 +319,6 @@ function BabyBedding() {
       }
 
       const response = await axiosInstance.get('/wishlist');
-
       const savedProducts =
         response.data?.wishlist?.products || [];
 
@@ -405,7 +421,10 @@ function BabyBedding() {
 
             <button
               type="button"
-              onClick={() => loadProducts()}
+              onClick={() => {
+                setLoading(true);
+                loadProducts();
+              }}
               className="font-semibold underline"
             >
               Try Again
@@ -445,10 +464,7 @@ function BabyBedding() {
 
           <select
             value={sortBy}
-            onChange={(event) => {
-              setSortBy(event.target.value);
-              setShowAll(false);
-            }}
+            onChange={(event) => setSortBy(event.target.value)}
             aria-label="Sort products"
             className="rounded-2xl border border-[#dce9dc] bg-white px-4 py-3 text-sm outline-none focus:border-[#9ab79c]"
           >
@@ -542,18 +558,17 @@ function BabyBedding() {
           </section>
         )}
 
-        {/* Products section */}
+        {/* Product list continues in Part 3 */}
+                {/* Products section */}
         <section className="pb-12">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="mb-1 text-xs font-bold uppercase tracking-[0.2em] text-[#8aa18c]">
                 Made for peaceful moments
               </p>
-
               <h2 className="text-2xl font-bold text-[#40554b] sm:text-3xl">
                 Little Sleep Essentials
               </h2>
-
               <p className="mt-2 text-sm text-[#7b8b7e]">
                 Thoughtfully chosen comfort for your little one's space.
               </p>
@@ -574,7 +589,6 @@ function BabyBedding() {
                   className="animate-pulse overflow-hidden rounded-3xl border border-[#e0ecdf] bg-white"
                 >
                   <div className="aspect-[4/4.2] bg-[#eaf2e7]" />
-
                   <div className="space-y-3 p-4">
                     <div className="h-3 w-1/3 rounded bg-[#eaf2e7]" />
                     <div className="h-4 w-4/5 rounded bg-[#eaf2e7]" />
@@ -589,29 +603,20 @@ function BabyBedding() {
               <div className="mb-4 text-5xl">🛏️</div>
 
               <h3 className="text-xl font-bold text-[#40554b]">
-                {loadError
-                  ? 'Products could not be loaded'
-                  : 'No bedding found'}
+                No bedding found
               </h3>
 
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#7b8b7e]">
-                {loadError
-                  ? 'Please try loading the products again.'
-                  : "We couldn't find products matching your search or filters. Try another search or clear your filters."}
+                We couldn't find products matching your search or filters.
+                Try another search or clear your filters.
               </p>
 
               <button
                 type="button"
-                onClick={() => {
-                  if (loadError) {
-                    loadProducts();
-                  } else {
-                    resetFilters();
-                  }
-                }}
+                onClick={resetFilters}
                 className="mt-5 rounded-full bg-[#dcebd7] px-6 py-3 text-sm font-semibold text-[#40554b] transition hover:bg-[#cddfc7]"
               >
-                {loadError ? 'Try Again' : 'Clear Filters'}
+                Clear Filters
               </button>
             </div>
           ) : (
@@ -619,12 +624,10 @@ function BabyBedding() {
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 {visibleProducts.map((product) => {
                   const productId = String(product._id);
-
                   const isWishlisted = wishlist.some(
                     (item) =>
                       String(item?._id || item?.productId) === productId
                   );
-
                   const isBusy = busyProduct === product._id;
                   const outOfStock = Number(product.stock || 0) <= 0;
 
@@ -724,7 +727,6 @@ function BabyBedding() {
                           </span>
                         </div>
 
-                        {/* Cart and details buttons */}
                         <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
                           <button
                             type="button"

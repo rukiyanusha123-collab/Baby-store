@@ -13,44 +13,58 @@ import { useAuth } from '../context/useAuth.js';
 const REFRESH_INTERVAL = 15000;
 const ITEMS_PER_PAGE = 8;
 
-const BEDDING_KEYWORDS = [
+const BEDDING_CATEGORIES = [
+  'baby bedding',
   'bedding',
-  'blanket',
-  'bedsheet',
-  'bed sheet',
-  'pillow',
-  'crib sheet',
-  'swaddle',
-  'cot quilt',
-  'mattress cover',
-  'sleeping bag',
-  'duvet',
-  'comforter',
-  'quilt',
-  'cot sheet',
+  'baby blankets',
+  'blankets',
+  'baby bedsheets',
+  'bedsheets',
+  'bed sheets',
+  'crib sheets',
+  'baby pillows',
+  'pillows',
+  'swaddles',
+  'baby swaddles',
+  'cot quilts',
+  'mattress covers',
+  'sleeping bags',
+  'duvets',
+  'comforters',
+  'quilts',
+  'cot sheets',
   'bed linen',
-  'sleep sack',
+  'sleep sacks',
+  'bedding sets',
+  'pillowcases',
 ];
 
 const money = (price) => `$${Number(price || 0).toFixed(2)}`;
+
+const normalizeText = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
 
 const getProductList = (data) => {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.products)) return data.products;
   if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data?.data?.products)) return data.data.products;
+  if (Array.isArray(data?.results)) return data.results;
+  if (Array.isArray(data?.items)) return data.items;
+
   return [];
 };
 
+// Only accept products belonging to a bedding category.
+// Product names/descriptions alone cannot make a product a bedding item.
 const isBeddingProduct = (product) => {
-  const category = String(product?.category || '').toLowerCase();
-  const name = String(product?.name || '').toLowerCase();
-  const description = String(product?.description || '').toLowerCase();
+  const category = normalizeText(product?.category);
 
-  const searchableText = `${category} ${name} ${description}`;
-
-  return BEDDING_KEYWORDS.some((keyword) =>
-    searchableText.includes(keyword)
-  );
+  return BEDDING_CATEGORIES.includes(category);
 };
 
 const getWishlistProducts = (data) => {
@@ -83,17 +97,15 @@ function BabyBedding() {
   const [busyProduct, setBusyProduct] = useState(null);
 
   const toastTimerRef = useRef(null);
-  const hasLoadedRef = useRef(false);
 
-  // Fetch all active products, then identify bedding products.
   const loadProducts = useCallback(async (signal) => {
     if (signal?.aborted) return;
 
     try {
       setLoadError('');
 
-      // Do not send a category filter here.
-      // The backend category filter matches exact category names.
+      // Fetch products without a category parameter.
+      // Filtering is performed below using the exact category name.
       const response = await axiosInstance.get('/products', {
         params: { sort: 'featured' },
         signal,
@@ -103,23 +115,39 @@ function BabyBedding() {
 
       const productList = getProductList(response.data);
 
-      let result = productList.filter(
-        (product) =>
-          product.isActive !== false && isBeddingProduct(product)
-      );
+      // Keep active products that belong to a bedding category only.
+      let result = productList
+        .filter(
+          (product) =>
+            product &&
+            product.isActive !== false &&
+            isBeddingProduct(product)
+        )
+        .map((product) => ({
+          ...product,
+          _id: product._id || product.id,
+          name: product.name || 'Baby Bedding',
+          description:
+            product.description ||
+            'A cozy essential for your little one.',
+          price: Number(product.price) || 0,
+          age: product.age || 'All Ages',
+          image:
+            product.image ||
+            (Array.isArray(product.images) ? product.images[0] : '') ||
+            '',
+          stock: Number(product.stock) || 0,
+        }))
+        .filter((product) => product._id);
 
-      // Search by name, description, or category.
+      // Search only inside the bedding products.
       if (search.trim()) {
-        const searchText = search.trim().toLowerCase();
+        const searchText = normalizeText(search);
 
         result = result.filter((product) => {
-          const name = String(product.name || '').toLowerCase();
-          const description = String(
-            product.description || ''
-          ).toLowerCase();
-          const category = String(
-            product.category || ''
-          ).toLowerCase();
+          const name = normalizeText(product.name);
+          const description = normalizeText(product.description);
+          const category = normalizeText(product.category);
 
           return (
             name.includes(searchText) ||
@@ -132,8 +160,7 @@ function BabyBedding() {
       // Maximum price filter.
       if (maxPrice !== '') {
         result = result.filter(
-          (product) =>
-            Number(product.price || 0) <= Number(maxPrice)
+          (product) => product.price <= Number(maxPrice)
         );
       }
 
@@ -141,42 +168,31 @@ function BabyBedding() {
       if (selectedAge !== 'All Ages') {
         result = result.filter(
           (product) =>
-            String(product.age || '').toLowerCase() ===
-            selectedAge.toLowerCase()
+            normalizeText(product.age) === normalizeText(selectedAge)
         );
       }
 
       // Stock availability filter.
       if (availability === 'In Stock') {
-        result = result.filter(
-          (product) => Number(product.stock || 0) > 0
-        );
+        result = result.filter((product) => product.stock > 0);
       } else if (availability === 'Out of Stock') {
-        result = result.filter(
-          (product) => Number(product.stock || 0) <= 0
-        );
+        result = result.filter((product) => product.stock <= 0);
       }
 
       // Sorting.
       if (sortBy === 'price-low') {
-        result.sort(
-          (a, b) => Number(a.price || 0) - Number(b.price || 0)
-        );
+        result.sort((a, b) => a.price - b.price);
       } else if (sortBy === 'price-high') {
-        result.sort(
-          (a, b) => Number(b.price || 0) - Number(a.price || 0)
-        );
+        result.sort((a, b) => b.price - a.price);
       } else if (sortBy === 'name') {
         result.sort((a, b) =>
-          String(a.name || '').localeCompare(String(b.name || ''))
+          String(a.name).localeCompare(String(b.name))
         );
       }
 
       if (signal?.aborted) return;
 
       setProducts(result);
-      setLoadError('');
-      hasLoadedRef.current = true;
     } catch (error) {
       if (
         !signal?.aborted &&
@@ -192,15 +208,9 @@ function BabyBedding() {
         setLoading(false);
       }
     }
-  }, [
-    search,
-    maxPrice,
-    selectedAge,
-    availability,
-    sortBy,
-  ]);
+  }, [search, maxPrice, selectedAge, availability, sortBy]);
 
-  // Fetch products when filters change and refresh periodically.
+  // Load products when filters change and refresh every 15 seconds.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -219,7 +229,7 @@ function BabyBedding() {
     };
   }, [loadProducts]);
 
-  // Show temporary notification messages.
+  // Show notification messages.
   const notify = useCallback((text) => {
     setMessage(text);
 
@@ -233,7 +243,7 @@ function BabyBedding() {
     }, 2500);
   }, []);
 
-  // Clear notification timer on unmount.
+  // Clear notification timer when the page unmounts.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
@@ -242,7 +252,7 @@ function BabyBedding() {
     };
   }, []);
 
-  // Load wishlist items for the signed-in user.
+  // Load wishlist for the signed-in user.
   useEffect(() => {
     let cancelled = false;
 
@@ -252,6 +262,8 @@ function BabyBedding() {
         setWishlistLoading(false);
         return;
       }
+
+      setWishlistLoading(true);
 
       try {
         const response = await axiosInstance.get('/wishlist');
@@ -290,14 +302,12 @@ function BabyBedding() {
 
   // Retry product loading.
   const retryLoading = () => {
-    hasLoadedRef.current = false;
     setLoading(true);
     setLoadError('');
-
     loadProducts();
   };
 
-  // Add product to cart.
+  // Add a product to cart.
   const addToCart = async (product) => {
     if (!isAuthenticated) {
       notify('Please sign in to add items to your cart.');
@@ -342,8 +352,7 @@ function BabyBedding() {
 
     const exists = wishlist.some(
       (item) =>
-        String(item?._id || item?.productId) ===
-        String(product._id)
+        String(item?._id || item?.productId) === String(product._id)
     );
 
     setBusyProduct(product._id);
@@ -385,7 +394,7 @@ function BabyBedding() {
     }
   };
 
-  // Reset filters and sorting.
+  // Reset filters.
   const resetFilters = () => {
     setSearch('');
     setMaxPrice('100');
@@ -448,6 +457,7 @@ function BabyBedding() {
             className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
           >
             <span>{loadError}</span>
+
             <button
               type="button"
               onClick={retryLoading}
@@ -479,9 +489,7 @@ function BabyBedding() {
 
           <button
             type="button"
-            onClick={() =>
-              setShowFilters((current) => !current)
-            }
+            onClick={() => setShowFilters((current) => !current)}
             className="rounded-2xl border border-[#dce9dc] bg-[#edf6e9] px-5 py-3 text-sm font-semibold transition hover:bg-[#e1efdf]"
           >
             {showFilters ? 'Hide Filters −' : 'Show Filters +'}
@@ -512,6 +520,7 @@ function BabyBedding() {
               >
                 Maximum price ($)
               </label>
+
               <input
                 id="bedding-price"
                 type="number"
@@ -532,6 +541,7 @@ function BabyBedding() {
               >
                 Age group
               </label>
+
               <select
                 id="bedding-age"
                 value={selectedAge}
@@ -555,6 +565,7 @@ function BabyBedding() {
               >
                 Availability
               </label>
+
               <select
                 id="bedding-stock"
                 value={availability}
@@ -613,6 +624,7 @@ function BabyBedding() {
                   className="animate-pulse overflow-hidden rounded-3xl border border-[#e0ecdf] bg-white"
                 >
                   <div className="aspect-[4/4.2] bg-[#eaf2e7]" />
+
                   <div className="space-y-3 p-4">
                     <div className="h-3 w-1/3 rounded bg-[#eaf2e7]" />
                     <div className="h-4 w-4/5 rounded bg-[#eaf2e7]" />
@@ -631,8 +643,9 @@ function BabyBedding() {
               </h3>
 
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#7b8b7e]">
-                We couldn't find products matching your search or filters.
-                Try another search or clear your filters.
+                We couldn't find products in the Baby Bedding category
+                matching your search or filters. Try another search or
+                clear your filters.
               </p>
 
               <button
@@ -725,8 +738,7 @@ function BabyBedding() {
                         </Link>
 
                         <p className="mt-2 line-clamp-2 min-h-[2.5rem] text-xs leading-5 text-[#829084]">
-                          {product.description ||
-                            'A lovely bedding essential for your little one.'}
+                          {product.description}
                         </p>
 
                         <div className="mt-4 flex items-center justify-between gap-2">
@@ -738,14 +750,14 @@ function BabyBedding() {
                             className={`text-[11px] font-semibold ${
                               outOfStock
                                 ? 'text-rose-500'
-                                : Number(product.stock) <= 5
+                                : product.stock <= 5
                                   ? 'text-amber-600'
                                   : 'text-[#789477]'
                             }`}
                           >
                             {outOfStock
                               ? 'Unavailable'
-                              : Number(product.stock) <= 5
+                              : product.stock <= 5
                                 ? `Only ${product.stock} left`
                                 : 'In stock'}
                           </span>

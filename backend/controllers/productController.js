@@ -1,3 +1,4 @@
+
 const Product = require('../models/Product');
 
 // Create Product
@@ -14,18 +15,103 @@ const createProduct = async (req, res, next) => {
   }
 };
 
-// Get All Active Products
+// Get All Active Products with Filtering and Sorting
 const getAllProducts = async (req, res, next) => {
   try {
     const filter = { isActive: true };
 
+    // 1. Category filter
     if (req.query.category) {
-      filter.category = req.query.category;
+      filter.category = {
+        $regex: `^${req.query.category.trim()}$`,
+        $options: 'i'
+      };
     }
 
-    const products = await Product.find(filter);
+    // 2. Search by product name or description
+    if (req.query.search) {
+      const searchTerm = req.query.search.trim();
 
-    res.status(200).json({ products });
+      // Escape special regex characters
+      const escapedSearch = searchTerm.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        '\\$&'
+      );
+
+      filter.$or = [
+        { name: { $regex: escapedSearch, $options: 'i' } },
+        { description: { $regex: escapedSearch, $options: 'i' } }
+      ];
+    }
+
+    // 3. Minimum price filter
+    if (req.query.minPrice !== undefined) {
+      const minPrice = Number(req.query.minPrice);
+
+      if (!Number.isFinite(minPrice) || minPrice < 0) {
+        return res.status(400).json({
+          message: 'minPrice must be a valid non-negative number'
+        });
+      }
+
+      filter.price = {
+        ...filter.price,
+        $gte: minPrice
+      };
+    }
+
+    // 4. Maximum price filter
+    if (req.query.maxPrice !== undefined) {
+      const maxPrice = Number(req.query.maxPrice);
+
+      if (!Number.isFinite(maxPrice) || maxPrice < 0) {
+        return res.status(400).json({
+          message: 'maxPrice must be a valid non-negative number'
+        });
+      }
+
+      filter.price = {
+        ...filter.price,
+        $lte: maxPrice
+      };
+    }
+
+    // 5. Validate price range
+    if (
+      filter.price?.$gte !== undefined &&
+      filter.price?.$lte !== undefined &&
+      filter.price.$gte > filter.price.$lte
+    ) {
+      return res.status(400).json({
+        message: 'minPrice cannot be greater than maxPrice'
+      });
+    }
+
+    // 6. Sorting options
+    const sortOptions = {
+      'price-asc': { price: 1 },
+      'price-desc': { price: -1 },
+      'name-asc': { name: 1 },
+      'name-desc': { name: -1 },
+      newest: { _id: -1 }
+    };
+
+    const sortBy = req.query.sort || 'newest';
+
+    if (!sortOptions[sortBy]) {
+      return res.status(400).json({
+        message: 'Invalid sort option',
+        allowedSortOptions: Object.keys(sortOptions)
+      });
+    }
+
+    // 7. Fetch filtered and sorted products from MongoDB
+    const products = await Product.find(filter).sort(sortOptions[sortBy]);
+
+    res.status(200).json({
+      count: products.length,
+      products
+    });
   } catch (error) {
     next(error);
   }

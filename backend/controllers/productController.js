@@ -18,11 +18,13 @@ const createProduct = async (req, res, next) => {
   }
 };
 
-// Get All Active Products with Backend Filtering and Sorting
+// Get All Products with Backend Filtering and Sorting
 const getAllProducts = async (req, res, next) => {
   try {
+    // Include products where isActive is true OR the field is missing.
+    // Exclude only products explicitly marked as inactive.
     const filter = {
-      isActive: true,
+      isActive: { $ne: false },
     };
 
     // 1. Category filter
@@ -65,7 +67,10 @@ const getAllProducts = async (req, res, next) => {
     }
 
     // 3. Minimum price filter
-    if (req.query.minPrice !== undefined) {
+    if (
+      req.query.minPrice !== undefined &&
+      String(req.query.minPrice).trim() !== ''
+    ) {
       const minPrice = Number(req.query.minPrice);
 
       if (!Number.isFinite(minPrice) || minPrice < 0) {
@@ -81,7 +86,10 @@ const getAllProducts = async (req, res, next) => {
     }
 
     // 4. Maximum price filter
-    if (req.query.maxPrice !== undefined) {
+    if (
+      req.query.maxPrice !== undefined &&
+      String(req.query.maxPrice).trim() !== ''
+    ) {
       const maxPrice = Number(req.query.maxPrice);
 
       if (!Number.isFinite(maxPrice) || maxPrice < 0) {
@@ -179,12 +187,12 @@ const getAllProducts = async (req, res, next) => {
   }
 };
 
-// Get Single Active Product
+// Get Single Product
 const getProductById = async (req, res, next) => {
   try {
     const product = await Product.findOne({
       _id: req.params.id,
-      isActive: true,
+      isActive: { $ne: false },
     });
 
     if (!product) {
@@ -207,7 +215,7 @@ const updateProduct = async (req, res, next) => {
     const product = await Product.findOneAndUpdate(
       {
         _id: req.params.id,
-        isActive: true,
+        isActive: { $ne: false },
       },
       req.body,
       {
@@ -237,7 +245,7 @@ const deleteProduct = async (req, res, next) => {
     const product = await Product.findOneAndUpdate(
       {
         _id: req.params.id,
-        isActive: true,
+        isActive: { $ne: false },
       },
       {
         isActive: false,

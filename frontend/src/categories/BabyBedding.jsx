@@ -9,8 +9,7 @@ import { useAuth } from '../context/useAuth.js';
 
 const REFRESH_INTERVAL = 15000;
 const ITEMS_PER_PAGE = 8;
-const BEDDING_CATEGORY = 'Baby Bedding';
-
+const BEDDING_CATEGORY = 'Bedding';
 const money = (price) => `$${Number(price || 0).toFixed(2)}`;
 
 const getProductList = (data) => {

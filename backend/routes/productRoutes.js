@@ -23,7 +23,7 @@ router.post(
   createProduct
 );
 
-// Get All Products
+// Get All Products — Supports backend filtering and sorting
 router.get('/', getAllProducts);
 
 // Get Single Product

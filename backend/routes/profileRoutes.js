@@ -2,12 +2,12 @@ const express = require('express');
 const router = express.Router();
 
 const upload = require('../middlewares/uploadMiddleware');
-const { protect } = require('../middlewares/authMiddleware');
+const authMiddleware = require('../middlewares/authMiddleware');
 const User = require('../models/User');
 
 router.post(
   '/upload',
-  protect,
+  authMiddleware,
   upload.single('profileImage'),
   async (req, res) => {
     try {

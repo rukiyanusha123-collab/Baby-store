@@ -8,6 +8,20 @@ const REFRESH_INTERVAL = 15000;
 const ITEMS_PER_PAGE = 8;
 const DEFAULT_MAX_PRICE = 15;
 
+const SKINCARE_CATEGORIES = [
+  'Skincare',
+  'Skin Care',
+  'Baby Skincare',
+  'Baby Skin Care',
+  'Face Care',
+  'Body Care',
+  'Baby Wash',
+  'Hair Care',
+  'Baby Shampoo',
+  'Baby Lotion',
+  'Baby Soap',
+];
+
 const money = (price) => `$${Number(price || 0).toFixed(2)}`;
 
 const getProductList = (data) => {
@@ -60,80 +74,112 @@ function BabySkincare() {
   const toastTimer = useRef(null);
 
   const notify = useCallback((text, type = 'success') => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
 
     setToast({ text, type });
-    toastTimer.current = setTimeout(() => setToast(null), 3000);
+
+    toastTimer.current = setTimeout(() => {
+      setToast(null);
+    }, 3000);
   }, []);
 
   useEffect(() => {
     return () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
     };
   }, []);
 
+  // Fetch products using backend filters and sorting.
   const fetchProducts = useCallback(async (signal) => {
     try {
-      const response = await axiosInstance.get('/products', { signal });
+      setLoading(true);
+      setLoadError('');
+
+      const params = {
+        category:
+          category === 'All'
+            ? SKINCARE_CATEGORIES.join(',')
+            : category,
+        sort: sortBy,
+        maxPrice,
+      };
+
+      if (search.trim()) {
+        params.search = search.trim();
+      }
+
+      if (age !== 'All') {
+        params.age = age;
+      }
+
+      const response = await axiosInstance.get('/products', {
+        params,
+        signal,
+      });
+
       const allProducts = getProductList(response.data);
 
-      const skincare = allProducts.filter((product) => {
+      if (signal?.aborted) return;
+
+      const skincareProducts = allProducts.filter((product) => {
         const productCategory = String(product.category || '')
           .trim()
           .toLowerCase();
 
         return (
           product.isActive !== false &&
-          ([
-            'skincare',
-            'skin care',
-            'baby skincare',
-            'baby skin care',
-            'face care',
-            'body care',
-            'baby wash',
-            'hair care',
-            'baby shampoo',
-            'baby lotion',
-            'baby soap',
-          ].includes(productCategory) ||
-            productCategory.includes('skincare'))
+          SKINCARE_CATEGORIES.some(
+            (item) => item.toLowerCase() === productCategory
+          )
         );
       });
 
-      if (!signal?.aborted) {
-        setProducts(skincare);
-        setLoadError('');
-      }
+      setProducts(skincareProducts);
+      setVisibleCount(ITEMS_PER_PAGE);
     } catch (error) {
-      if (error.name !== 'CanceledError' && error.code !== 'ERR_CANCELED') {
-        if (!signal?.aborted) {
-          setLoadError(
-            error.response?.data?.message ||
-              'Unable to load skincare products. Please try again.'
-          );
-        }
+      if (
+        error.name !== 'CanceledError' &&
+        error.code !== 'ERR_CANCELED' &&
+        !signal?.aborted
+      ) {
+        setLoadError(
+          error.response?.data?.message ||
+            'Unable to load skincare products. Please try again.'
+        );
       }
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [category, age, maxPrice, search, sortBy]);
 
+  // Fetch when search, category, age, price, or sorting changes.
   useEffect(() => {
     const controller = new AbortController();
 
-    const initialFetch = setTimeout(() => {
+    const timer = setTimeout(() => {
       fetchProducts(controller.signal);
-    }, 0);
+    }, 300);
 
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchProducts]);
+
+  // Refresh the current results periodically.
+  useEffect(() => {
     const interval = setInterval(() => {
-      fetchProducts(controller.signal);
+      fetchProducts();
     }, REFRESH_INTERVAL);
 
     return () => {
-      clearTimeout(initialFetch);
       clearInterval(interval);
-      controller.abort();
     };
   }, [fetchProducts]);
 
@@ -163,52 +209,16 @@ function BabySkincare() {
     };
   }, [loadWishlist]);
 
-  const categories = useMemo(
-    () => [
-      ...new Set(products.map((product) => product.category).filter(Boolean)),
-    ],
-    [products]
-  );
+  const categories = useMemo(() => {
+    return [
+      ...new Set(
+        products.map((product) => product.category).filter(Boolean)
+      ),
+    ];
+  }, [products]);
 
-  const filteredProducts = useMemo(() => {
-    const searchTerm = search.trim().toLowerCase();
-
-    const result = products.filter((product) => {
-      const searchableText = [
-        product.name,
-        product.description,
-        product.category,
-        product.age,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-
-      const matchesSearch = searchableText.includes(searchTerm);
-      const matchesCategory =
-        category === 'All' || product.category === category;
-      const matchesAge = age === 'All' || product.age === age;
-      const matchesPrice = Number(product.price || 0) <= maxPrice;
-
-      return (
-        matchesSearch && matchesCategory && matchesAge && matchesPrice
-      );
-    });
-
-    if (sortBy === 'price-low') {
-      result.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
-    }
-
-    if (sortBy === 'price-high') {
-      result.sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
-    }
-
-    if (sortBy === 'name') {
-      result.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    }
-
-    return result;
-  }, [products, search, category, age, maxPrice, sortBy]);
+  // Backend has already filtered and sorted the products.
+  const filteredProducts = products;
 
   const visibleProducts = filteredProducts.slice(0, visibleCount);
 
@@ -323,7 +333,9 @@ function BabySkincare() {
               type="button"
               aria-label="Dismiss notification"
               onClick={() => {
-                if (toastTimer.current) clearTimeout(toastTimer.current);
+                if (toastTimer.current) {
+                  clearTimeout(toastTimer.current);
+                }
                 setToast(null);
               }}
               className="ml-1 text-lg leading-none opacity-60 hover:opacity-100"
@@ -397,7 +409,10 @@ function BabySkincare() {
 
           <select
             value={sortBy}
-            onChange={(event) => setSortBy(event.target.value)}
+            onChange={(event) => {
+              setSortBy(event.target.value);
+              setVisibleCount(ITEMS_PER_PAGE);
+            }}
             aria-label="Sort products"
             className="rounded-2xl border border-[#e7dfd2] bg-white px-4 py-3 text-sm outline-none focus:border-[#b5c3a7]"
           >
@@ -428,6 +443,7 @@ function BabySkincare() {
                 className="w-full rounded-xl border border-[#e7dfd2] bg-[#fcfaf6] px-3 py-2.5 text-sm"
               >
                 <option value="All">All Products</option>
+
                 {categories.map((item) => (
                   <option key={item} value={item}>
                     {item}
@@ -531,7 +547,7 @@ function BabySkincare() {
                 </div>
               ))}
             </div>
-          ) : loadError && products.length === 0 ? (
+          ) : loadError ? (
             <div className="rounded-3xl border border-dashed border-[#e5d5c9] bg-white px-5 py-16 text-center">
               <p className="text-lg font-semibold text-[#39483e]">
                 We couldn't load the skincare collection
@@ -541,11 +557,7 @@ function BabySkincare() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setLoading(true);
-                  setLoadError('');
-                  fetchProducts();
-                }}
+                onClick={() => fetchProducts()}
                 className="mt-5 rounded-xl bg-[#91a582] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#758b65]"
               >
                 Try Again

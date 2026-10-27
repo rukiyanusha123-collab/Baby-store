@@ -1,8 +1,31 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import axiosInstance from '../api/axiosInstance';
+
+const FEEDING_KEYWORDS = [
+  'feeding',
+  'bottle',
+  'spoon',
+  'bowl',
+  'bib',
+  'plate',
+  'cup',
+  'suction',
+  'snack pot',
+  'food jar',
+  'mealtime',
+  'sippy',
+  'sterilizer',
+  'high chair',
+  'bottle warmer',
+  'breast pump',
+  'milk storage',
+  'food feeder',
+  'weaning',
+  'teether feeder',
+];
 
 function getProductsFromResponse(data) {
   if (Array.isArray(data)) return data;
@@ -13,7 +36,14 @@ function getProductsFromResponse(data) {
 }
 
 function getProductId(product) {
-  return String(product?._id || product?.id || '');
+  const value =
+    product?._id ||
+    product?.id ||
+    product?.product?._id ||
+    product?.product?.id ||
+    '';
+
+  return String(value);
 }
 
 function getFeedingCategory(product) {
@@ -22,27 +52,12 @@ function getFeedingCategory(product) {
     product?.type,
     product?.subcategory,
     product?.subCategory,
-    product?.name,
   ]
     .filter(Boolean)
-    .map((value) => String(value).toLowerCase());
-
-  const feedingKeywords = [
-    'feeding',
-    'bottle',
-    'spoon',
-    'bowl',
-    'bib',
-    'plate',
-    'cup',
-    'suction',
-    'snack pot',
-    'food jar',
-    'mealtime',
-  ];
+    .map((value) => String(value).toLowerCase().trim());
 
   const isFeedingProduct = values.some((value) =>
-    feedingKeywords.some((keyword) => value.includes(keyword))
+    FEEDING_KEYWORDS.some((keyword) => value.includes(keyword))
   );
 
   if (!isFeedingProduct) return '';
@@ -53,6 +68,77 @@ function getFeedingCategory(product) {
     product?.subcategory ||
     product?.subCategory ||
     'Baby Feeding'
+  );
+}
+
+function getWishlistProductId(item) {
+  return getProductId(item?.product || item?.productId || item);
+}
+
+function getWishlistFromResponse(data) {
+  const wishlist =
+    data?.wishlist?.products ||
+    data?.products ||
+    data?.wishlist ||
+    [];
+
+  return Array.isArray(wishlist) ? wishlist : [];
+}
+
+function getSavedWishlist() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('wishlist') || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+function isFeedingProduct(product) {
+  const categoryValues = [
+    product?.category,
+    product?.type,
+    product?.subcategory,
+    product?.subCategory,
+  ]
+    .filter(Boolean)
+    .map((value) => String(value).toLowerCase().trim());
+
+  // First, check whether the product belongs to another known category.
+  const unrelatedCategories = [
+    'baby accessories',
+    'accessories',
+    'baby bedding',
+    'bedding',
+    'mattress covers',
+    'baby skincare',
+    'skincare',
+    'baby clothing',
+    'boys clothing',
+    'girls clothing',
+    'shoes',
+    'toys',
+    'diapers',
+    'diapers & wipes',
+    'strollers',
+    'baby gifts',
+    'gifts',
+    'healthcare',
+  ];
+
+  const belongsToOtherCategory = categoryValues.some((value) =>
+    unrelatedCategories.some(
+      (category) =>
+        value === category ||
+        value.startsWith(`${category} `)
+    )
+  );
+
+  if (belongsToOtherCategory) return false;
+
+  // A product must match a feeding-related category/type field.
+  return categoryValues.some((value) =>
+    FEEDING_KEYWORDS.some((keyword) => value.includes(keyword))
   );
 }
 
@@ -69,22 +155,20 @@ function BabyFeeding() {
   const [maxPrice, setMaxPrice] = useState(20);
   const [sortBy, setSortBy] = useState('featured');
   const [visibleCount, setVisibleCount] = useState(8);
+
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('success');
   const [addingProduct, setAddingProduct] = useState('');
 
-  const [wishlistItems, setWishlistItems] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('wishlist') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [wishlistItems, setWishlistItems] = useState(getSavedWishlist);
 
   useEffect(() => {
     if (!message) return undefined;
 
-    const timer = setTimeout(() => setMessage(''), 3500);
+    const timer = setTimeout(() => {
+      setMessage('');
+    }, 3500);
+
     return () => clearTimeout(timer);
   }, [message]);
 
@@ -93,24 +177,21 @@ function BabyFeeding() {
     setMessageType(type);
   };
 
-  // Fetch products using backend category, search, age, price and sorting.
-  useEffect(() => {
-    let cancelled = false;
+  // Fetch products using backend filters.
+  const fetchProducts = useCallback(
+    async ({ showLoading = true, isRefresh = false } = {}) => {
+      if (showLoading) setLoading(true);
+      if (isRefresh) setRefreshing(true);
 
-    const loadProducts = async () => {
-      setLoading(true);
       setLoadError('');
 
       try {
         const params = {
           category: 'feeding',
+          search: search.trim(),
           sort: sortBy,
           maxPrice,
         };
-
-        if (search.trim()) {
-          params.search = search.trim();
-        }
 
         if (category !== 'All') {
           params.productCategory = category;
@@ -124,138 +205,81 @@ function BabyFeeding() {
           params,
         });
 
-        if (cancelled) return;
+        const fetchedProducts = getProductsFromResponse(response.data);
 
-        const allProducts = getProductsFromResponse(response.data);
+        const validProducts = fetchedProducts
+          .filter((product) => {
+            if (!product || product.isActive === false) {
+              return false;
+            }
 
-        const feedingProducts = allProducts
-          .filter((product) => product && product.isActive !== false)
-          .map((product) => ({
-            ...product,
-            _id: getProductId(product),
-            price: Number(product.price),
-            category:
-              product.category ||
-              product.type ||
-              product.subcategory ||
-              product.subCategory ||
-              'Baby Feeding',
-          }))
+            // Prevent unrelated categories from appearing here.
+            return isFeedingProduct(product);
+          })
+          .map((product) => {
+            const feedingCategory = getFeedingCategory(product);
+
+            return {
+              ...product,
+              _id: getProductId(product),
+              price: Number(product.price),
+              category:
+                feedingCategory ||
+                product.category ||
+                product.type ||
+                product.subcategory ||
+                product.subCategory ||
+                'Baby Feeding',
+            };
+          })
           .filter(
             (product) =>
               product._id &&
               Number.isFinite(product.price) &&
-              product.price >= 0 &&
-              getFeedingCategory(product)
+              product.price >= 0
           );
 
-        setProducts(feedingProducts);
+        setProducts(validProducts);
+        setVisibleCount(8);
       } catch (error) {
-        if (!cancelled) {
-          setProducts([]);
-          setLoadError(
-            error.response?.data?.message ||
-              'Could not load feeding products. Please try again.'
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    };
-
-    const timer = setTimeout(loadProducts, 250);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [search, category, age, maxPrice, sortBy]);
-
-  const fetchProducts = async () => {
-    setRefreshing(true);
-    setLoadError('');
-
-    try {
-      const params = {
-        category: 'feeding',
-        sort: sortBy,
-        maxPrice,
-      };
-
-      if (search.trim()) params.search = search.trim();
-      if (category !== 'All') params.productCategory = category;
-      if (age !== 'All') params.age = age;
-
-      const response = await axiosInstance.get('/products', {
-        params,
-      });
-
-      const allProducts = getProductsFromResponse(response.data);
-
-      const feedingProducts = allProducts
-        .filter((product) => product && product.isActive !== false)
-        .map((product) => ({
-          ...product,
-          _id: getProductId(product),
-          price: Number(product.price),
-          category:
-            product.category ||
-            product.type ||
-            product.subcategory ||
-            product.subCategory ||
-            'Baby Feeding',
-        }))
-        .filter(
-          (product) =>
-            product._id &&
-            Number.isFinite(product.price) &&
-            product.price >= 0 &&
-            getFeedingCategory(product)
+        setLoadError(
+          error.response?.data?.message ||
+            'Could not load feeding products. Please try again.'
         );
 
-      setProducts(feedingProducts);
-    } catch (error) {
-      setLoadError(
-        error.response?.data?.message ||
-          'Could not load feeding products. Please try again.'
-      );
-    } finally {
-      setRefreshing(false);
-    }
-  };
+        setProducts([]);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [search, category, age, maxPrice, sortBy]
+  );
 
-  const fetchWishlist = async () => {
+  // Fetch again whenever search, category, age, price or sorting changes.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        fetchProducts();
+      },
+      search.trim() ? 350 : 0
+    );
+
+    return () => clearTimeout(timer);
+  }, [fetchProducts, search]);
+
+  // Load wishlist asynchronously.
+  const fetchWishlist = useCallback(async () => {
     try {
       const response = await axiosInstance.get('/wishlist');
-      const data = response.data;
+      const wishlist = getWishlistFromResponse(response.data);
 
-      const wishlist =
-        data?.wishlist?.products ||
-        data?.products ||
-        data?.wishlist ||
-        [];
-
-      if (Array.isArray(wishlist)) {
-        setWishlistItems(wishlist);
-        localStorage.setItem('wishlist', JSON.stringify(wishlist));
-      }
+      setWishlistItems(wishlist);
+      localStorage.setItem('wishlist', JSON.stringify(wishlist));
     } catch {
-      try {
-        const savedWishlist = JSON.parse(
-          localStorage.getItem('wishlist') || '[]'
-        );
-
-        setWishlistItems(
-          Array.isArray(savedWishlist) ? savedWishlist : []
-        );
-      } catch {
-        setWishlistItems([]);
-      }
+      setWishlistItems(getSavedWishlist());
     }
-  };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -266,36 +290,18 @@ function BabyFeeding() {
 
         if (cancelled) return;
 
-        const data = response.data;
+        const wishlist = getWishlistFromResponse(response.data);
 
-        const wishlist =
-          data?.wishlist?.products ||
-          data?.products ||
-          data?.wishlist ||
-          [];
-
-        if (Array.isArray(wishlist)) {
-          setWishlistItems(wishlist);
-          localStorage.setItem('wishlist', JSON.stringify(wishlist));
-        }
+        setWishlistItems(wishlist);
+        localStorage.setItem('wishlist', JSON.stringify(wishlist));
       } catch {
         if (cancelled) return;
 
-        try {
-          const savedWishlist = JSON.parse(
-            localStorage.getItem('wishlist') || '[]'
-          );
-
-          setWishlistItems(
-            Array.isArray(savedWishlist) ? savedWishlist : []
-          );
-        } catch {
-          setWishlistItems([]);
-        }
+        setWishlistItems(getSavedWishlist());
       }
     };
 
-    loadWishlist();
+    const timer = setTimeout(loadWishlist, 0);
 
     const handleWishlistUpdate = () => {
       fetchWishlist();
@@ -305,12 +311,13 @@ function BabyFeeding() {
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       window.removeEventListener(
         'wishlistUpdated',
         handleWishlistUpdate
       );
     };
-  }, []);
+  }, [fetchWishlist]);
 
   const categories = useMemo(
     () => [
@@ -330,9 +337,7 @@ function BabyFeeding() {
     [products]
   );
 
-  // Products are already filtered and sorted by the backend.
   const filteredProducts = products;
-
   const visibleProducts = filteredProducts.slice(0, visibleCount);
 
   const handleAddToCart = async (product) => {
@@ -346,10 +351,7 @@ function BabyFeeding() {
     }
 
     if (Number(product.stock ?? 0) <= 0) {
-      showMessage(
-        'Sorry, this product is currently out of stock.',
-        'error'
-      );
+      showMessage('Sorry, this product is currently out of stock.', 'error');
       return;
     }
 
@@ -391,31 +393,17 @@ function BabyFeeding() {
 
     try {
       const response = await axiosInstance.get('/wishlist');
-      const data = response.data;
+      const serverWishlist = getWishlistFromResponse(response.data);
 
-      const serverWishlist =
-        data?.wishlist?.products ||
-        data?.products ||
-        data?.wishlist ||
-        [];
+      const currentWishlist =
+        serverWishlist.length > 0 ? serverWishlist : wishlistItems;
 
-      const currentWishlist = Array.isArray(serverWishlist)
-        ? serverWishlist
-        : wishlistItems;
-
-      const alreadyAdded = currentWishlist.some((item) => {
-        const itemId = getProductId(
-          item?.product || item?.productId || item
-        );
-
-        return itemId === productId;
-      });
+      const alreadyAdded = currentWishlist.some(
+        (item) => getWishlistProductId(item) === productId
+      );
 
       if (alreadyAdded) {
-        showMessage(
-          'This product is already in your wishlist!',
-          'info'
-        );
+        showMessage('This product is already in your wishlist!', 'info');
         return;
       }
 
@@ -424,10 +412,7 @@ function BabyFeeding() {
       const updatedWishlist = [...currentWishlist, product];
 
       setWishlistItems(updatedWishlist);
-      localStorage.setItem(
-        'wishlist',
-        JSON.stringify(updatedWishlist)
-      );
+      localStorage.setItem('wishlist', JSON.stringify(updatedWishlist));
 
       window.dispatchEvent(new Event('wishlistUpdated'));
 
@@ -536,7 +521,12 @@ function BabyFeeding() {
 
           <button
             type="button"
-            onClick={fetchProducts}
+            onClick={() =>
+              fetchProducts({
+                showLoading: false,
+                isRefresh: true,
+              })
+            }
             disabled={refreshing}
             className="rounded-xl border border-[#e8e1c9] bg-white px-4 py-3 text-sm font-semibold text-[#527b8c] transition hover:bg-[#edf7fb] disabled:opacity-60"
           >
@@ -654,7 +644,7 @@ function BabyFeeding() {
 
             <button
               type="button"
-              onClick={fetchProducts}
+              onClick={() => fetchProducts()}
               className="mt-4 rounded-xl bg-[#dceef5] px-5 py-2.5 text-sm font-semibold text-[#426e80]"
             >
               Try Again
@@ -665,13 +655,9 @@ function BabyFeeding() {
             {visibleProducts.map((product, index) => {
               const productId = getProductId(product);
 
-              const isWishlisted = wishlistItems.some((item) => {
-                const itemId = getProductId(
-                  item?.product || item?.productId || item
-                );
-
-                return itemId === productId;
-              });
+              const isWishlisted = wishlistItems.some(
+                (item) => getWishlistProductId(item) === productId
+              );
 
               return (
                 <article
@@ -766,9 +752,8 @@ function BabyFeeding() {
             </p>
 
             <p className="mt-2 text-sm text-[#8993a0]">
-              {products.length === 0
-                ? 'No active feeding products were found in the database.'
-                : 'Try changing your search or filters.'}
+              Try changing your search or filters, or check the feeding product
+              categories in your database.
             </p>
 
             <button
@@ -781,21 +766,23 @@ function BabyFeeding() {
           </div>
         )}
 
-        {!loading && !loadError && visibleCount < filteredProducts.length && (
-          <div className="mt-10 flex flex-col items-center">
-            <p className="mb-3 text-xs text-[#8993a0]">
-              Showing {visibleProducts.length} of {filteredProducts.length}
-            </p>
+        {!loading &&
+          !loadError &&
+          visibleCount < filteredProducts.length && (
+            <div className="mt-10 flex flex-col items-center">
+              <p className="mb-3 text-xs text-[#8993a0]">
+                Showing {visibleProducts.length} of {filteredProducts.length}
+              </p>
 
-            <button
-              type="button"
-              onClick={() => setVisibleCount((count) => count + 8)}
-              className="rounded-xl bg-[#f4e7b4] px-7 py-3 text-sm font-semibold text-[#78672f] transition hover:bg-[#edda8d]"
-            >
-              View More Products
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => setVisibleCount((count) => count + 8)}
+                className="rounded-xl bg-[#f4e7b4] px-7 py-3 text-sm font-semibold text-[#78672f] transition hover:bg-[#edda8d]"
+              >
+                View More Products
+              </button>
+            </div>
+          )}
       </main>
 
       <Footer />

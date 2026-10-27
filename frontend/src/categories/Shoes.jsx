@@ -19,31 +19,38 @@ const getProductsFromResponse = (response) => {
   return [];
 };
 
-const isShoesProduct = (product) => {
-  const normalize = (value) =>
-    String(value || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[-_]/g, ' ')
-      .replace(/\s+/g, ' ');
+const normalizeValue = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-_]/g, ' ')
+    .replace(/\s+/g, ' ');
 
-  const category = normalize(product?.category);
-  const type = normalize(product?.type);
-  const subcategory = normalize(
+const isShoesProduct = (product) => {
+  const category = normalizeValue(product?.category);
+  const type = normalizeValue(product?.type);
+  const subcategory = normalizeValue(
     product?.subcategory || product?.subCategory
   );
 
-  return [category, type, subcategory].some((value) =>
-    [
-      'shoes',
-      'shoe',
-      'baby shoes',
-      'baby shoe',
-      'footwear',
-      'baby footwear',
-      'kids shoes',
-      'kids footwear',
-    ].includes(value)
+  const values = [category, type, subcategory];
+
+  const shoeKeywords = [
+    'shoe',
+    'shoes',
+    'baby shoe',
+    'baby shoes',
+    'footwear',
+    'baby footwear',
+    'kids shoe',
+    'kids shoes',
+    'kids footwear',
+  ];
+
+  return values.some((value) =>
+    shoeKeywords.some(
+      (keyword) => value === keyword || value.includes(keyword)
+    )
   );
 };
 
@@ -55,83 +62,20 @@ function Shoes() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+
   const [visibleProducts, setVisibleProducts] = useState(8);
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('featured');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+
   const [message, setMessage] = useState('');
+  const [messageType, setMessageType] = useState('success');
 
-  const fetchProducts = useCallback(async () => {
-    try {
-      setError('');
-
-      const response = await axiosInstance.get('/products');
-      const allProducts = getProductsFromResponse(response);
-
-      const activeShoes = allProducts.filter(
-        (product) =>
-          product &&
-          product.isActive !== false &&
-          isShoesProduct(product)
-      );
-
-      setProducts(activeShoes);
-    } catch (err) {
-      console.error('Failed to fetch shoes:', err);
-
-      setError(
-        err?.response?.data?.message ||
-          'Unable to load shoes. Please try again.'
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadProducts = async () => {
-      try {
-        const response = await axiosInstance.get('/products');
-
-        if (cancelled) return;
-
-        const allProducts = getProductsFromResponse(response);
-
-        const activeShoes = allProducts.filter(
-          (product) =>
-            product &&
-            product.isActive !== false &&
-            isShoesProduct(product)
-        );
-
-        setProducts(activeShoes);
-        setError('');
-      } catch (err) {
-        if (cancelled) return;
-
-        console.error('Failed to load shoes:', err);
-
-        setError(
-          err?.response?.data?.message ||
-            'Unable to load shoes. Please try again.'
-        );
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadProducts();
-
-    return () => {
-      cancelled = true;
-    };
+  const showMessage = useCallback((text, type = 'success') => {
+    setMessage(text);
+    setMessageType(type);
   }, []);
 
   useEffect(() => {
@@ -139,62 +83,101 @@ function Shoes() {
 
     const timeout = window.setTimeout(() => {
       setMessage('');
-    }, 2500);
+    }, 3000);
 
     return () => window.clearTimeout(timeout);
   }, [message]);
 
+  // Fetch shoes and apply search, price and sorting filters in the backend.
+  const fetchProducts = useCallback(
+    async ({ showLoader = false } = {}) => {
+      try {
+        if (showLoader) setLoading(true);
+
+        setError('');
+
+        const params = {
+          category: 'shoes',
+          sort: sortBy,
+        };
+
+        if (searchTerm.trim()) {
+          params.search = searchTerm.trim();
+        }
+
+        if (minPrice !== '') {
+          params.minPrice = minPrice;
+        }
+
+        if (maxPrice !== '') {
+          params.maxPrice = maxPrice;
+        }
+
+        const response = await axiosInstance.get('/products', {
+          params,
+        });
+
+        const allProducts = getProductsFromResponse(response);
+
+        const activeShoes = allProducts
+          .filter(
+            (product) =>
+              product &&
+              product.isActive !== false &&
+              isShoesProduct(product)
+          )
+          .map((product) => ({
+            ...product,
+            price: Number(product.price),
+          }))
+          .filter(
+            (product) =>
+              (product._id || product.id) &&
+              Number.isFinite(product.price) &&
+              product.price >= 0
+          );
+
+        setProducts(activeShoes);
+        setVisibleProducts(8);
+      } catch (err) {
+        console.error(
+          'Failed to fetch shoes:',
+          err?.response?.data || err
+        );
+
+        setError(
+          err?.response?.data?.message ||
+            'Unable to load shoes. Please try again.'
+        );
+
+        setProducts([]);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [searchTerm, minPrice, maxPrice, sortBy]
+  );
+
+  // Reload products when the search, price or sort options change.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      fetchProducts();
+    }, searchTerm.trim() ? 350 : 0);
+
+    return () => window.clearTimeout(timer);
+  }, [fetchProducts, searchTerm]);
+
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    return products;
+  }, [products]);
 
-    if (searchTerm.trim()) {
-      const search = searchTerm.trim().toLowerCase();
+  const displayedProducts = filteredProducts.slice(0, visibleProducts);
 
-      result = result.filter((product) => {
-        const searchableText = [
-          product?.name,
-          product?.description,
-          product?.category,
-          product?.type,
-          product?.subcategory,
-          product?.subCategory,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-
-        return searchableText.includes(search);
-      });
-    }
-
-    if (minPrice !== '') {
-      result = result.filter(
-        (product) => Number(product?.price || 0) >= Number(minPrice)
-      );
-    }
-
-    if (maxPrice !== '') {
-      result = result.filter(
-        (product) => Number(product?.price || 0) <= Number(maxPrice)
-      );
-    }
-
-    if (sortBy === 'priceLow') {
-      result.sort(
-        (a, b) => Number(a?.price || 0) - Number(b?.price || 0)
-      );
-    } else if (sortBy === 'priceHigh') {
-      result.sort(
-        (a, b) => Number(b?.price || 0) - Number(a?.price || 0)
-      );
-    } else if (sortBy === 'name') {
-      result.sort((a, b) =>
-        String(a?.name || '').localeCompare(String(b?.name || ''))
-      );
-    }
-
-    return result;
-  }, [products, searchTerm, minPrice, maxPrice, sortBy]);
+  const invalidPriceRange =
+    minPrice !== '' &&
+    maxPrice !== '' &&
+    Number(minPrice) > Number(maxPrice);
 
   const checkLogin = () => {
     const token = localStorage.getItem('token');
@@ -210,20 +193,37 @@ function Shoes() {
   const handleAddToCart = async (product) => {
     if (!checkLogin()) return;
 
+    const productId = product?._id || product?.id;
+
+    if (!productId) {
+      showMessage('Product ID is missing. Cannot add this item.', 'error');
+      return;
+    }
+
+    if (Number(product.stock ?? 0) <= 0) {
+      showMessage('Sorry, this product is out of stock.', 'error');
+      return;
+    }
+
     try {
       await axiosInstance.post('/cart', {
-        productId: product._id || product.id,
+        productId,
         quantity: 1,
       });
 
-      setMessage(`${product.name} added to cart!`);
+      showMessage(`${product.name} added to cart successfully!`);
+
       window.dispatchEvent(new Event('cartUpdated'));
     } catch (err) {
-      console.error('Add to cart error:', err.response?.data || err);
+      console.error(
+        'Add to cart error:',
+        err?.response?.data || err
+      );
 
-      setMessage(
-        err.response?.data?.message ||
-          'Failed to add product to cart.'
+      showMessage(
+        err?.response?.data?.message ||
+          'Failed to add product to cart. Please try again.',
+        'error'
       );
     }
   };
@@ -231,19 +231,34 @@ function Shoes() {
   const handleAddToWishlist = async (product) => {
     if (!checkLogin()) return;
 
+    const productId = product?._id || product?.id;
+
+    if (!productId) {
+      showMessage('Product ID is missing. Cannot add to wishlist.', 'error');
+      return;
+    }
+
     try {
-      await axiosInstance.post('/wishlist', {
-        productId: product._id || product.id,
+      const response = await axiosInstance.post('/wishlist', {
+        productId,
       });
 
-      setMessage(`${product.name} added to wishlist!`);
+      showMessage(
+        response?.data?.message ||
+          `${product.name} added to wishlist successfully!`
+      );
+
       window.dispatchEvent(new Event('wishlistUpdated'));
     } catch (err) {
-      console.error('Add to wishlist error:', err.response?.data || err);
+      console.error(
+        'Add to wishlist error:',
+        err?.response?.data || err
+      );
 
-      setMessage(
-        err.response?.data?.message ||
-          'Failed to add product to wishlist.'
+      showMessage(
+        err?.response?.data?.message ||
+          'Failed to add product to wishlist. Please try again.',
+        'error'
       );
     }
   };
@@ -251,10 +266,6 @@ function Shoes() {
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchProducts();
-  };
-
-  const resetVisibleProducts = () => {
-    setVisibleProducts(8);
   };
 
   const clearFilters = () => {
@@ -265,10 +276,25 @@ function Shoes() {
     setVisibleProducts(8);
   };
 
-  const invalidPriceRange =
-    minPrice !== '' &&
-    maxPrice !== '' &&
-    Number(minPrice) > Number(maxPrice);
+  const handleSearchChange = (event) => {
+    setSearchTerm(event.target.value);
+    setVisibleProducts(8);
+  };
+
+  const handleSortChange = (event) => {
+    setSortBy(event.target.value);
+    setVisibleProducts(8);
+  };
+
+  const handleMinPriceChange = (event) => {
+    setMinPrice(event.target.value);
+    setVisibleProducts(8);
+  };
+
+  const handleMaxPriceChange = (event) => {
+    setMaxPrice(event.target.value);
+    setVisibleProducts(8);
+  };
 
   return (
     <>
@@ -303,16 +329,13 @@ function Shoes() {
               <input
                 type="search"
                 value={searchTerm}
-                onChange={(event) => {
-                  setSearchTerm(event.target.value);
-                  resetVisibleProducts();
-                }}
+                onChange={handleSearchChange}
                 placeholder="Search sneakers, sandals, flats..."
                 aria-label="Search shoes"
                 className="min-w-0 flex-1 rounded-full border border-[#E0E9E8] bg-[#FFFCF8] px-5 py-3.5 text-sm text-[#355B68] outline-none transition placeholder:text-[#A0ACAD] focus:border-[#80AEB7] focus:ring-2 focus:ring-[#80AEB7]/20"
               />
 
-              <div className="flex gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row">
                 <button
                   type="button"
                   aria-expanded={showFilters}
@@ -329,15 +352,12 @@ function Shoes() {
                 <select
                   aria-label="Sort products"
                   value={sortBy}
-                  onChange={(event) => {
-                    setSortBy(event.target.value);
-                    resetVisibleProducts();
-                  }}
+                  onChange={handleSortChange}
                   className="min-w-36 rounded-full border border-[#E0E9E8] bg-white px-4 py-3 text-sm text-[#355B68] outline-none focus:border-[#80AEB7]"
                 >
                   <option value="featured">Featured</option>
-                  <option value="priceLow">Price: Low to High</option>
-                  <option value="priceHigh">Price: High to Low</option>
+                  <option value="price-low">Price: Low to High</option>
+                  <option value="price-high">Price: High to Low</option>
                   <option value="name">Name: A to Z</option>
                 </select>
               </div>
@@ -359,10 +379,7 @@ function Shoes() {
                       type="number"
                       min="0"
                       value={minPrice}
-                      onChange={(event) => {
-                        setMinPrice(event.target.value);
-                        resetVisibleProducts();
-                      }}
+                      onChange={handleMinPriceChange}
                       placeholder="Minimum price"
                       className="w-full rounded-xl border border-[#D4E3E3] bg-white px-4 py-3 text-sm text-[#355B68] outline-none focus:border-[#80AEB7] focus:ring-2 focus:ring-[#80AEB7]/20"
                     />
@@ -381,10 +398,7 @@ function Shoes() {
                       type="number"
                       min="0"
                       value={maxPrice}
-                      onChange={(event) => {
-                        setMaxPrice(event.target.value);
-                        resetVisibleProducts();
-                      }}
+                      onChange={handleMaxPriceChange}
                       placeholder="Maximum price"
                       className="w-full rounded-xl border border-[#D4E3E3] bg-white px-4 py-3 text-sm text-[#355B68] outline-none focus:border-[#80AEB7] focus:ring-2 focus:ring-[#80AEB7]/20"
                     />
@@ -422,7 +436,9 @@ function Shoes() {
                 <p className="mt-2 text-sm text-[#7E8E91]">
                   {loading
                     ? 'Loading products...'
-                    : `${filteredProducts.length} styles found`}
+                    : invalidPriceRange
+                      ? 'Please check your price range.'
+                      : `${filteredProducts.length} styles found`}
                 </p>
               </div>
 
@@ -439,7 +455,12 @@ function Shoes() {
             {message && (
               <div
                 role="status"
-                className="mt-5 rounded-xl border border-[#D4E3E3] bg-[#EAF4F2] px-4 py-3 text-sm text-[#355B68]"
+                aria-live="polite"
+                className={`mt-5 rounded-xl border px-4 py-3 text-sm ${
+                  messageType === 'error'
+                    ? 'border-red-200 bg-red-50 text-red-700'
+                    : 'border-[#D4E3E3] bg-[#EAF4F2] text-[#355B68]'
+                }`}
               >
                 {message}
               </div>
@@ -476,25 +497,42 @@ function Shoes() {
                   </div>
                 ))}
               </div>
-            ) : !error && !invalidPriceRange && filteredProducts.length > 0 ? (
+            ) : !error && invalidPriceRange ? (
+              <div className="mt-8 rounded-3xl border border-dashed border-[#D4E3E3] bg-white px-6 py-16 text-center">
+                <h3 className="text-xl font-bold text-[#355B68]">
+                  Check your price range
+                </h3>
+
+                <p className="mt-2 text-sm text-[#7E8E91]">
+                  Enter a maximum price greater than or equal to the minimum
+                  price.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-5 rounded-full bg-[#557E8A] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#355B68]"
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : !error && filteredProducts.length > 0 ? (
               <>
                 <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {filteredProducts
-                    .slice(0, visibleProducts)
-                    .map((product, index) => (
-                      <ProductCard
-                        key={product._id || product.id || index}
-                        product={product}
-                        onAddToCart={handleAddToCart}
-                        onAddToWishlist={handleAddToWishlist}
-                        onViewDetails={() =>
-                          navigate(
-                            `/product/${product._id || product.id}`,
-                            { state: { product } }
-                          )
-                        }
-                      />
-                    ))}
+                  {displayedProducts.map((product, index) => (
+                    <ProductCard
+                      key={product._id || product.id || index}
+                      product={product}
+                      onAddToCart={handleAddToCart}
+                      onAddToWishlist={handleAddToWishlist}
+                      onViewDetails={() =>
+                        navigate(
+                          `/product/${product._id || product.id}`,
+                          { state: { product } }
+                        )
+                      }
+                    />
+                  ))}
                 </div>
 
                 {visibleProducts < filteredProducts.length && (
@@ -516,15 +554,12 @@ function Shoes() {
             ) : !error ? (
               <div className="mt-8 rounded-3xl border border-dashed border-[#D4E3E3] bg-white px-6 py-16 text-center">
                 <h3 className="text-xl font-bold text-[#355B68]">
-                  {invalidPriceRange
-                    ? 'Check your price range'
-                    : 'No shoes found'}
+                  No shoes found
                 </h3>
 
                 <p className="mt-2 text-sm text-[#7E8E91]">
-                  {invalidPriceRange
-                    ? 'Enter a maximum price greater than or equal to the minimum price.'
-                    : 'Try another search, or check that the product category in Admin is set to Shoes.'}
+                  Try another search or clear the filters. Also check that
+                  the product category in Admin is set to Shoes.
                 </p>
 
                 <button

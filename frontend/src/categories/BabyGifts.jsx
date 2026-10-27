@@ -13,6 +13,7 @@ import { useAuth } from '../context/useAuth.js';
 
 const REFRESH_INTERVAL = 15000;
 const ITEMS_PER_PAGE = 8;
+const DEFAULT_MAX_PRICE = 100;
 
 const money = (price) => `$${Number(price || 0).toFixed(2)}`;
 
@@ -33,7 +34,7 @@ function BabyGifts() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [maxPrice, setMaxPrice] = useState(100);
+  const [maxPrice, setMaxPrice] = useState(DEFAULT_MAX_PRICE);
   const [selectedAge, setSelectedAge] = useState('All Ages');
   const [sortBy, setSortBy] = useState('default');
   const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
@@ -41,29 +42,43 @@ function BabyGifts() {
   const [wishlistLoading, setWishlistLoading] = useState(true);
   const [toast, setToast] = useState('');
   const [busyId, setBusyId] = useState('');
+
   const toastTimerRef = useRef(null);
 
-  // Load active Baby Gifts products from the backend.
+  // Fetch Baby Gifts using backend category, search, price, age and sort filters.
   const fetchProducts = useCallback(async (signal) => {
     try {
-      const response = await axiosInstance.get('/products', { signal });
-      const allProducts = getProductList(response.data);
+      const params = {
+        category: 'Baby Gifts',
+        maxPrice,
+        sort: sortBy === 'default' ? 'featured' : sortBy,
+      };
 
-      const activeGifts = allProducts.filter((product) => {
-        const category = String(product.category || '')
-          .trim()
-          .toLowerCase();
+      if (search.trim()) {
+        params.search = search.trim();
+      }
 
-        return (
-          product.isActive !== false &&
-          category === 'baby gifts'
-        );
+      if (selectedAge !== 'All Ages') {
+        params.age = selectedAge;
+      }
+
+      const response = await axiosInstance.get('/products', {
+        params,
+        signal,
       });
+
+      const activeGifts = getProductList(response.data).filter(
+        (product) => product.isActive !== false
+      );
 
       setProducts(activeGifts);
       setLoadError('');
+      setVisibleCount(ITEMS_PER_PAGE);
     } catch (error) {
-      if (error.name === 'CanceledError' || error.code === 'ERR_CANCELED') {
+      if (
+        error.name === 'CanceledError' ||
+        error.code === 'ERR_CANCELED'
+      ) {
         return;
       }
 
@@ -73,19 +88,18 @@ function BabyGifts() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [search, maxPrice, selectedAge, sortBy]);
 
-  // Fetch products initially and refresh the list every 15 seconds.
+  // Fetch products whenever a filter changes and refresh periodically.
   useEffect(() => {
     const controller = new AbortController();
-    let timeoutId;
 
-    timeoutId = setTimeout(() => {
-      fetchProducts(controller.signal);
-    }, 0);
+    const timeoutId = setTimeout(() => {
+      void fetchProducts(controller.signal);
+    }, 300);
 
     const intervalId = setInterval(() => {
-      fetchProducts(controller.signal);
+      void fetchProducts(controller.signal);
     }, REFRESH_INTERVAL);
 
     return () => {
@@ -95,9 +109,9 @@ function BabyGifts() {
     };
   }, [fetchProducts]);
 
-  // Show a temporary notification.
-  const notify = useCallback((text) => {
-    setToast(text);
+  // Show temporary notification messages.
+  const notify = useCallback((message) => {
+    setToast(message);
 
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
@@ -109,6 +123,7 @@ function BabyGifts() {
     }, 2800);
   }, []);
 
+  // Clear the toast timer when the page unmounts.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) {
@@ -117,12 +132,10 @@ function BabyGifts() {
     };
   }, []);
 
-  // Load the current user's wishlist.
+  // Fetch the logged-in user's wishlist.
   const fetchWishlist = useCallback(async () => {
     if (!isAuthenticated) {
-      setWishlistIds([]);
-      setWishlistLoading(false);
-      return;
+      return [];
     }
 
     try {
@@ -130,36 +143,47 @@ function BabyGifts() {
       const data = response.data;
 
       const savedProducts =
-        data?.wishlist?.products ||
-        data?.products ||
-        data?.wishlist ||
+        data?.wishlist?.products ??
+        data?.products ??
+        data?.wishlist ??
         [];
 
-      const ids = Array.isArray(savedProducts)
-        ? savedProducts.map((item) =>
-            String(
-              typeof item === 'string'
-                ? item
-                : item?._id || item?.productId?._id || item?.productId || ''
-            )
-          ).filter(Boolean)
-        : [];
+      if (!Array.isArray(savedProducts)) {
+        return [];
+      }
 
-      setWishlistIds(ids);
+      return savedProducts
+        .map((item) => {
+          if (typeof item === 'string') {
+            return item;
+          }
+
+          return String(
+            item?._id ??
+            item?.productId?._id ??
+            item?.productId ??
+            ''
+          );
+        })
+        .filter(Boolean);
     } catch {
-      setWishlistIds([]);
-    } finally {
-      setWishlistLoading(false);
+      return [];
     }
   }, [isAuthenticated]);
 
+  // Update wishlist state after the asynchronous request finishes.
   useEffect(() => {
     let cancelled = false;
 
     const timerId = setTimeout(() => {
-      if (!cancelled) {
-        fetchWishlist();
-      }
+      void (async () => {
+        const ids = await fetchWishlist();
+
+        if (!cancelled) {
+          setWishlistIds(ids);
+          setWishlistLoading(false);
+        }
+      })();
     }, 0);
 
     return () => {
@@ -168,64 +192,25 @@ function BabyGifts() {
     };
   }, [fetchWishlist]);
 
-  // Search, price filter, age filter and sorting.
-  const filteredProducts = useMemo(() => {
-    const searchText = search.trim().toLowerCase();
+  // Backend already filters and sorts the products.
+  const filteredProducts = products;
 
-    const result = products.filter((product) => {
-      const name = String(product.name || '').toLowerCase();
-      const description = String(product.description || '').toLowerCase();
-      const category = String(product.category || '').toLowerCase();
-
-      const matchesSearch =
-        !searchText ||
-        name.includes(searchText) ||
-        description.includes(searchText) ||
-        category.includes(searchText);
-
-      const matchesPrice = Number(product.price || 0) <= maxPrice;
-
-      const productAge = String(product.age || 'All Ages');
-      const matchesAge =
-        selectedAge === 'All Ages' ||
-        productAge === selectedAge ||
-        productAge === 'All Ages';
-
-      return matchesSearch && matchesPrice && matchesAge;
-    });
-
-    if (sortBy === 'price-low') {
-      result.sort(
-        (a, b) => Number(a.price || 0) - Number(b.price || 0)
-      );
-    } else if (sortBy === 'price-high') {
-      result.sort(
-        (a, b) => Number(b.price || 0) - Number(a.price || 0)
-      );
-    } else if (sortBy === 'name') {
-      result.sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''))
-      );
-    }
-
-    return result;
-  }, [products, search, maxPrice, selectedAge, sortBy]);
-
+  // Display products in groups of eight.
   const displayedProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
     [filteredProducts, visibleCount]
   );
 
-  // Reset all search and filter options.
+  // Reset search, price, age and sorting filters.
   const resetFilters = useCallback(() => {
     setSearch('');
-    setMaxPrice(100);
+    setMaxPrice(DEFAULT_MAX_PRICE);
     setSelectedAge('All Ages');
     setSortBy('default');
     setVisibleCount(ITEMS_PER_PAGE);
   }, []);
 
-    // Add a product to the cart.
+  // Add a product to the cart.
   const handleAddToCart = useCallback(async (product) => {
     if (!isAuthenticated) {
       notify('Please login to add products to your cart.');
@@ -256,7 +241,7 @@ function BabyGifts() {
       } else {
         notify(
           error.response?.data?.message ||
-            'Unable to add this product to your cart.'
+          'Unable to add this product to your cart.'
         );
       }
     } finally {
@@ -308,7 +293,7 @@ function BabyGifts() {
       } else {
         notify(
           error.response?.data?.message ||
-            'Unable to update your wishlist.'
+          'Unable to update your wishlist.'
         );
       }
     } finally {
@@ -496,8 +481,7 @@ function BabyGifts() {
           </span>
         </div>
 
-        {/* Product cards continue in Part 3 */}
-                {/* Product cards */}
+        {/* Loading skeleton */}
         {loading && products.length === 0 ? (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 8 }, (_, index) => (
@@ -516,6 +500,7 @@ function BabyGifts() {
             ))}
           </div>
         ) : loadError && products.length === 0 ? (
+          /* Error state */
           <div className="rounded-3xl border border-dashed border-[#e3d2ed] bg-white px-6 py-16 text-center">
             <div className="text-4xl">🎁</div>
 
@@ -531,7 +516,7 @@ function BabyGifts() {
               type="button"
               onClick={() => {
                 setLoading(true);
-                fetchProducts();
+                void fetchProducts();
               }}
               className="mt-5 rounded-xl bg-[#f0e3fa] px-5 py-3 text-sm font-bold text-[#694d7d] transition hover:bg-[#e4d1f3]"
             >
@@ -539,6 +524,7 @@ function BabyGifts() {
             </button>
           </div>
         ) : displayedProducts.length > 0 ? (
+          /* Product cards */
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {displayedProducts.map((product, index) => {
               const productId = String(product._id);
@@ -558,7 +544,7 @@ function BabyGifts() {
                   key={product._id}
                   className="group overflow-hidden rounded-[24px] border border-[#eddef2] bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg"
                 >
-                  {/* Image and wishlist */}
+                  {/* Product image */}
                   <div
                     className={`relative overflow-hidden ${
                       imageBackgrounds[index % imageBackgrounds.length]
@@ -585,6 +571,7 @@ function BabyGifts() {
                       {product.age || 'All Ages'}
                     </span>
 
+                    {/* Wishlist button */}
                     <button
                       type="button"
                       onClick={() => handleWishlist(product)}
@@ -681,6 +668,7 @@ function BabyGifts() {
             })}
           </div>
         ) : (
+          /* Empty state */
           <div className="rounded-3xl border border-dashed border-[#e3d2ed] bg-white px-6 py-16 text-center">
             <div className="text-4xl">🎁</div>
 
@@ -701,7 +689,7 @@ function BabyGifts() {
               onClick={() => {
                 if (loadError) {
                   setLoading(true);
-                  fetchProducts();
+                  void fetchProducts();
                 } else {
                   resetFilters();
                 }
@@ -721,7 +709,10 @@ function BabyGifts() {
                 type="button"
                 onClick={() =>
                   setVisibleCount((current) =>
-                    Math.min(current + ITEMS_PER_PAGE, filteredProducts.length)
+                    Math.min(
+                      current + ITEMS_PER_PAGE,
+                      filteredProducts.length
+                    )
                   )
                 }
                 className="rounded-full border border-[#ddc7e9] bg-white px-8 py-3.5 text-sm font-bold text-[#795b8e] shadow-sm transition hover:bg-[#f7edfc]"
@@ -733,7 +724,10 @@ function BabyGifts() {
                 type="button"
                 onClick={() => {
                   setVisibleCount(ITEMS_PER_PAGE);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({
+                    top: 0,
+                    behavior: 'smooth',
+                  });
                 }}
                 className="rounded-full border border-[#ddc7e9] bg-white px-8 py-3.5 text-sm font-bold text-[#795b8e] transition hover:bg-[#f7edfc]"
               >

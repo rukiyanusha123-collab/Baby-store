@@ -1,3 +1,4 @@
+// File: backend/server.js
 
 require('dotenv').config();
 
@@ -21,7 +22,8 @@ const allowedOrigins = [
   'http://localhost:5175',
   'http://localhost:5176',
   'http://localhost:5177',
-  'https://baby-store-beryl.vercel.app'
+  'https://baby-store-beryl.vercel.app',
+  'https://baby-store-guevjonql-rukiyanusha123-8186s-projects.vercel.app'
 ];
 
 // CORS configuration
@@ -33,11 +35,11 @@ app.use(
       }
 
       console.log('CORS blocked origin:', origin);
-
       return callback(new Error('Not allowed by CORS'));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true
   })
 );
 

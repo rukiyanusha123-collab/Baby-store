@@ -16,6 +16,7 @@ const userRoutes = require('./routes/userRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
 const errorMiddleware = require('./middlewares/errorMiddleware');
 
+// Allowed frontend origins
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',

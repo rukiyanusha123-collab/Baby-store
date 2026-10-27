@@ -21,34 +21,86 @@ const createProduct = async (req, res, next) => {
 // Get All Products with Backend Filtering and Sorting
 const getAllProducts = async (req, res, next) => {
   try {
-    // Include products where isActive is true OR the field is missing.
-    // Exclude only products explicitly marked as inactive.
+    // Include active products and products without an isActive field.
     const filter = {
       isActive: { $ne: false },
     };
 
     // 1. Category filter
-    // Supports one category or multiple comma-separated categories.
     if (req.query.category) {
-      const categories = String(req.query.category)
-        .split(',')
-        .map((category) => category.trim())
-        .filter(Boolean);
+      const requestedCategory = String(req.query.category).trim();
 
-      if (categories.length > 0) {
-        const categoryRegexes = categories.map(
-          (category) =>
-            new RegExp(`^${escapeRegex(category)}$`, 'i')
+      // Feeding category: match relevant product fields.
+      if (requestedCategory.toLowerCase() === 'feeding') {
+        const feedingKeywords = [
+          'feeding',
+          'bottle',
+          'spoon',
+          'bowl',
+          'bib',
+          'plate',
+          'cup',
+          'suction',
+          'snack pot',
+          'food jar',
+          'mealtime',
+        ];
+
+        const feedingRegex = new RegExp(
+          feedingKeywords.map(escapeRegex).join('|'),
+          'i'
         );
 
-        filter.category =
-          categoryRegexes.length === 1
-            ? categoryRegexes[0]
-            : { $in: categoryRegexes };
+        filter.$and = [
+          {
+            $or: [
+              { category: feedingRegex },
+              { type: feedingRegex },
+              { subcategory: feedingRegex },
+              { subCategory: feedingRegex },
+              { name: feedingRegex },
+            ],
+          },
+        ];
+      } else {
+        // Bedding category and its subcategories.
+        const beddingCategories = [
+          'Bedding',
+          'Bedding Sets',
+          'Sleeping Bags',
+          'Pillowcases',
+          'Baby Blankets',
+          'Mattress Covers',
+          'Cot Quilts',
+          'Swaddle Blankets',
+          'Crib Sheets',
+          'Pillow Sets',
+          'Bedsheets',
+        ];
+
+        const categories =
+          requestedCategory.toLowerCase() === 'bedding'
+            ? beddingCategories
+            : requestedCategory
+                .split(',')
+                .map((category) => category.trim())
+                .filter(Boolean);
+
+        if (categories.length > 0) {
+          const categoryRegexes = categories.map(
+            (category) =>
+              new RegExp(`^${escapeRegex(category)}$`, 'i')
+          );
+
+          filter.category =
+            categoryRegexes.length === 1
+              ? categoryRegexes[0]
+              : { $in: categoryRegexes };
+        }
       }
     }
 
-    // 2. Search by product name, description, or category
+    // 2. Search by name, description, category, or product type.
     if (req.query.search !== undefined) {
       const searchTerm = String(req.query.search).trim();
 
@@ -58,10 +110,20 @@ const getAllProducts = async (req, res, next) => {
           'i'
         );
 
-        filter.$or = [
-          { name: searchRegex },
-          { description: searchRegex },
-          { category: searchRegex },
+        const searchConditions = {
+          $or: [
+            { name: searchRegex },
+            { description: searchRegex },
+            { category: searchRegex },
+            { type: searchRegex },
+            { subcategory: searchRegex },
+            { subCategory: searchRegex },
+          ],
+        };
+
+        filter.$and = [
+          ...(filter.$and || []),
+          searchConditions,
         ];
       }
     }
@@ -104,7 +166,7 @@ const getAllProducts = async (req, res, next) => {
       };
     }
 
-    // 5. Validate the price range
+    // 5. Validate price range
     if (
       filter.price?.$gte !== undefined &&
       filter.price?.$lte !== undefined &&
@@ -119,7 +181,8 @@ const getAllProducts = async (req, res, next) => {
     if (
       req.query.age !== undefined &&
       String(req.query.age).trim() !== '' &&
-      String(req.query.age).trim().toLowerCase() !== 'all ages'
+      String(req.query.age).trim().toLowerCase() !== 'all ages' &&
+      String(req.query.age).trim().toLowerCase() !== 'all'
     ) {
       const age = String(req.query.age).trim();
 
@@ -173,7 +236,7 @@ const getAllProducts = async (req, res, next) => {
       });
     }
 
-    // 9. Fetch filtered and sorted products from MongoDB
+    // 9. Fetch filtered and sorted products from MongoDB.
     const products = await Product.find(filter)
       .sort(sortOptions[sortBy])
       .exec();

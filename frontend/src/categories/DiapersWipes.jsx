@@ -1,10 +1,10 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import axiosInstance from '../api/axiosInstance';
 
-const money = (price) => `$${Number(price || 0).toFixed(2)}`;
+const ITEMS_PER_PAGE = 8;
 
 function getProductsFromResponse(data) {
   if (Array.isArray(data)) return data;
@@ -15,359 +15,216 @@ function getProductsFromResponse(data) {
 }
 
 function getProductType(product) {
-  const values = [
-    product.category,
-    product.type,
-    product.subcategory,
-  ]
-    .filter(Boolean)
-    .map((value) => String(value).trim().toLowerCase());
+  const category = String(product?.category || '').trim().toLowerCase();
 
-  if (values.some((value) => value.includes('diaper'))) {
+  if (category === 'diapers' || category === 'baby diapers') {
     return 'Diapers';
   }
 
-  if (values.some((value) => value.includes('wipe'))) {
+  if (category === 'wipes' || category === 'baby wipes') {
     return 'Wipes';
   }
 
   return '';
 }
 
-function getProductId(product) {
-  const value = product._id || product.id;
-  return value ? String(value) : '';
-}
-
 function DiapersWipes() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [retryCount, setRetryCount] = useState(0);
-
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [category, setCategory] = useState('All');
   const [age, setAge] = useState('All');
   const [maxPrice, setMaxPrice] = useState(25);
   const [sortBy, setSortBy] = useState('featured');
-  const [visibleCount, setVisibleCount] = useState(8);
+  const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
+  const [message, setMessage] = useState('');
 
-  const [wishlistIds, setWishlistIds] = useState([]);
-  const [toast, setToast] = useState({
-    message: '',
-    type: 'success',
-  });
-  const [busyId, setBusyId] = useState('');
+  const requestIdRef = useRef(0);
 
-  const toastTimer = useRef(null);
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-
-    if (toastTimer.current) {
-      clearTimeout(toastTimer.current);
-    }
-
-    toastTimer.current = setTimeout(() => {
-      setToast({ message: '', type: 'success' });
-    }, 3000);
-  };
-
-  // Fetch current products from the backend.
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchProducts() {
-      setLoading(true);
-      setError('');
+  // Fetch all matching products in one backend request.
+  const fetchProducts = useCallback(
+    async (signal) => {
+      const requestId = ++requestIdRef.current;
 
       try {
-        const response = await axiosInstance.get('/products');
-        const serverProducts = getProductsFromResponse(response.data);
+        setLoading(true);
+        setError('');
 
-        const activeProducts = serverProducts.filter(
-          (product) => product.isActive !== false
-        );
+        const params = {
+          category: category === 'All' ? 'Diapers,Wipes' : category,
+          sort: sortBy,
+          maxPrice,
+        };
 
-        const diaperAndWipeProducts = activeProducts.filter(
-          (product) => getProductType(product) !== ''
-        );
-
-        if (!cancelled) {
-          setProducts(diaperAndWipeProducts);
+        if (search.trim()) {
+          params.search = search.trim();
         }
+
+        if (age !== 'All') {
+          params.age = age;
+        }
+
+        const response = await axiosInstance.get('/products', {
+          params,
+          signal,
+        });
+
+        if (
+          signal?.aborted ||
+          requestId !== requestIdRef.current
+        ) {
+          return;
+        }
+
+        const responseProducts = getProductsFromResponse(response.data);
+
+        const uniqueProducts = new Map();
+
+        responseProducts.forEach((product) => {
+          const productType = getProductType(product);
+          const productId = String(product?._id || product?.id || '');
+
+          if (
+            product.isActive !== false &&
+            product.isActive !== 0 &&
+            productType &&
+            productId
+          ) {
+            uniqueProducts.set(productId, product);
+          }
+        });
+
+        let fetchedProducts = Array.from(uniqueProducts.values());
+
+        // Keep the complete list globally sorted.
+        if (sortBy === 'price-low') {
+          fetchedProducts.sort(
+            (a, b) => Number(a.price || 0) - Number(b.price || 0)
+          );
+        } else if (sortBy === 'price-high') {
+          fetchedProducts.sort(
+            (a, b) => Number(b.price || 0) - Number(a.price || 0)
+          );
+        } else if (sortBy === 'name') {
+          fetchedProducts.sort((a, b) =>
+            String(a.name || '').localeCompare(String(b.name || ''))
+          );
+        }
+
+        setProducts(fetchedProducts);
       } catch (err) {
-        if (!cancelled) {
+        if (
+          err.name === 'CanceledError' ||
+          err.code === 'ERR_CANCELED' ||
+          signal?.aborted
+        ) {
+          return;
+        }
+
+        if (requestId === requestIdRef.current) {
           setProducts([]);
           setError(
             err.response?.data?.message ||
-              'Unable to load products. Please check your connection and try again.'
+              'Unable to load diapers and wipes. Please try again.'
           );
         }
       } finally {
-        if (!cancelled) {
+        if (
+          !signal?.aborted &&
+          requestId === requestIdRef.current
+        ) {
           setLoading(false);
         }
       }
-    }
+    },
+    [category, search, age, maxPrice, sortBy]
+  );
 
-    fetchProducts();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [retryCount]);
-
-  // Fetch the current user's wishlist from the backend.
+  // Fetch again whenever search, filters or sorting changes.
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
-    async function fetchWishlist() {
-      if (!localStorage.getItem('token')) {
-        setWishlistIds([]);
-        return;
-      }
-
-      try {
-        const response = await axiosInstance.get('/wishlist');
-        const data = response.data;
-
-        const savedProducts = Array.isArray(data?.wishlist?.products)
-          ? data.wishlist.products
-          : Array.isArray(data?.products)
-            ? data.products
-            : Array.isArray(data?.wishlist)
-              ? data.wishlist
-              : [];
-
-        const ids = savedProducts
-          .map((item) => {
-            const product = item.productId || item.product || item;
-
-            if (typeof product === 'string') {
-              return product;
-            }
-
-            return getProductId(product);
-          })
-          .filter(Boolean);
-
-        if (!cancelled) {
-          setWishlistIds(ids);
-        }
-      } catch {
-        if (!cancelled) {
-          setWishlistIds([]);
-        }
-      }
-    }
-
-    fetchWishlist();
+    const timerId = setTimeout(() => {
+      fetchProducts(controller.signal);
+    }, 250);
 
     return () => {
-      cancelled = true;
+      controller.abort();
+      clearTimeout(timerId);
     };
-  }, []);
+  }, [fetchProducts]);
 
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) {
-        clearTimeout(toastTimer.current);
-      }
-    };
-  }, []);
-
+  // Filter the already-fetched products by selected product type.
   const filteredProducts = useMemo(() => {
-    const result = products.filter((product) => {
-      const productType = getProductType(product);
+    return products.filter(
+      (product) => category === 'All' || getProductType(product) === category
+    );
+  }, [products, category]);
 
-      const productName = String(product.name || '');
-      const description = String(product.description || '');
-      const searchText = `${productName} ${description}`.toLowerCase();
-
-      const matchesSearch = searchText.includes(
-        search.trim().toLowerCase()
-      );
-
-      const matchesCategory =
-        category === 'All' || productType === category;
-
-      const productAge = String(product.age || 'All Ages');
-      const matchesAge = age === 'All' || productAge === age;
-
-      const matchesPrice = Number(product.price || 0) <= maxPrice;
-
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        matchesAge &&
-        matchesPrice
-      );
-    });
-
-    if (sortBy === 'price-low') {
-      result.sort(
-        (a, b) => Number(a.price || 0) - Number(b.price || 0)
-      );
-    } else if (sortBy === 'price-high') {
-      result.sort(
-        (a, b) => Number(b.price || 0) - Number(a.price || 0)
-      );
-    } else if (sortBy === 'name') {
-      result.sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''))
-      );
-    }
-
-    return result;
-  }, [products, search, category, age, maxPrice, sortBy]);
-
+  // Display only the first 8 products initially.
   const visibleProducts = filteredProducts.slice(0, visibleCount);
 
-  async function handleAddToCart(product) {
-    const productId = product._id;
-
-    if (!localStorage.getItem('token')) {
-      showToast('Please login to add products to your cart.', 'error');
-      return;
-    }
-
-    if (!productId) {
-      showToast('This product does not have a valid backend ID.', 'error');
-      return;
-    }
-
-    if (Number(product.stock ?? 0) <= 0) {
-      showToast('Sorry, this product is out of stock.', 'error');
-      return;
-    }
-
-    setBusyId(String(productId));
-
+  const handleAddToCart = async (product) => {
     try {
       await axiosInstance.post('/cart', {
-        productId,
+        productId: product._id || product.id,
         quantity: 1,
       });
 
+      setMessage(`${product.name} added to cart!`);
       window.dispatchEvent(new Event('cartUpdated'));
-      showToast(`${product.name} added to cart!`, 'success');
     } catch (err) {
-      showToast(
+      setMessage(
         err.response?.data?.message ||
-          'Could not add product. Please login and try again.',
-        'error'
+          'Could not add product. Please login and try again.'
       );
-    } finally {
-      setBusyId('');
     }
-  }
+  };
 
-  async function handleAddToWishlist(product) {
-    const productId = product._id;
-
-    if (!localStorage.getItem('token')) {
-      showToast('Please login to use your wishlist.', 'error');
-      return;
-    }
-
-    if (!productId) {
-      showToast('This product does not have a valid backend ID.', 'error');
-      return;
-    }
-
-    const id = String(productId);
-    const alreadyAdded = wishlistIds.includes(id);
-
-    setBusyId(id);
-
+  const handleAddToWishlist = (product) => {
     try {
+      const wishlist = JSON.parse(
+        localStorage.getItem('wishlist') || '[]'
+      );
+
+      const alreadyAdded = wishlist.some(
+        (item) =>
+          String(item._id || item.id) ===
+          String(product._id || product.id)
+      );
+
       if (alreadyAdded) {
-        await axiosInstance.delete(`/wishlist/${productId}`);
-
-        setWishlistIds((current) =>
-          current.filter((item) => item !== id)
-        );
-
-        showToast('Removed from your wishlist.', 'success');
-      } else {
-        await axiosInstance.post('/wishlist', { productId });
-
-        setWishlistIds((current) =>
-          current.includes(id) ? current : [...current, id]
-        );
-
-        showToast(`${product.name} added to wishlist!`, 'success');
+        setMessage('This product is already in your wishlist!');
+        return;
       }
 
-      window.dispatchEvent(new Event('wishlistUpdated'));
-    } catch (err) {
-      showToast(
-        err.response?.data?.message ||
-          'Could not update wishlist. Please try again.',
-        'error'
+      localStorage.setItem(
+        'wishlist',
+        JSON.stringify([...wishlist, product])
       );
-    } finally {
-      setBusyId('');
-    }
-  }
 
-  function resetFilters() {
+      window.dispatchEvent(new Event('wishlistUpdated'));
+      setMessage(`${product.name} added to wishlist!`);
+    } catch {
+      setMessage('Could not update wishlist. Please try again.');
+    }
+  };
+
+  const resetFilters = () => {
     setSearch('');
     setCategory('All');
     setAge('All');
     setMaxPrice(25);
     setSortBy('featured');
-    setVisibleCount(8);
-  }
-
-  function refreshProducts() {
-    setRetryCount((count) => count + 1);
-  }
+    setVisibleCount(ITEMS_PER_PAGE);
+    setError('');
+  };
 
   return (
     <div className="min-h-screen bg-[#f5f3ff] text-[#34304a]">
       <Navbar />
-
-      {toast.message && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed right-4 top-5 z-[100] flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border px-5 py-4 shadow-xl sm:right-6 sm:top-6 ${
-            toast.type === 'success'
-              ? 'border-emerald-200 bg-white text-emerald-800'
-              : 'border-rose-200 bg-white text-rose-800'
-          }`}
-        >
-          <span
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
-              toast.type === 'success'
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-rose-100 text-rose-700'
-            }`}
-          >
-            {toast.type === 'success' ? '✓' : '!'}
-          </span>
-
-          <span className="text-sm font-medium">{toast.message}</span>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (toastTimer.current) {
-                clearTimeout(toastTimer.current);
-              }
-
-              setToast({ message: '', type: 'success' });
-            }}
-            aria-label="Close notification"
-            className="ml-2 text-lg leading-none opacity-60 transition hover:opacity-100"
-          >
-            ×
-          </button>
-        </div>
-      )}
 
       <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="mb-8">
@@ -390,7 +247,7 @@ function DiapersWipes() {
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
-              setVisibleCount(8);
+              setVisibleCount(ITEMS_PER_PAGE);
             }}
             placeholder="Search diapers and wipes..."
             className="min-w-0 flex-1 rounded-2xl border border-[#e0dcf4] bg-white px-4 py-3 text-sm outline-none focus:border-[#a49add] focus:ring-2 focus:ring-[#e5e0ff]"
@@ -408,9 +265,8 @@ function DiapersWipes() {
             value={sortBy}
             onChange={(event) => {
               setSortBy(event.target.value);
-              setVisibleCount(8);
+              setVisibleCount(ITEMS_PER_PAGE);
             }}
-            aria-label="Sort products"
             className="rounded-2xl border border-[#e0dcf4] bg-white px-4 py-3 text-sm outline-none focus:border-[#a49add]"
           >
             <option value="featured">Sort: Featured</option>
@@ -423,19 +279,15 @@ function DiapersWipes() {
         {showFilters && (
           <div className="mb-8 grid gap-5 rounded-3xl border border-[#e6e1f7] bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <label
-                htmlFor="diaper-category"
-                className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]"
-              >
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]">
                 Product type
               </label>
 
               <select
-                id="diaper-category"
                 value={category}
                 onChange={(event) => {
                   setCategory(event.target.value);
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 className="w-full rounded-xl border border-[#e5e0f2] bg-[#faf9ff] px-3 py-2.5 text-sm"
               >
@@ -446,19 +298,15 @@ function DiapersWipes() {
             </div>
 
             <div>
-              <label
-                htmlFor="diaper-age"
-                className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]"
-              >
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]">
                 Baby age
               </label>
 
               <select
-                id="diaper-age"
                 value={age}
                 onChange={(event) => {
                   setAge(event.target.value);
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 className="w-full rounded-xl border border-[#e5e0f2] bg-[#faf9ff] px-3 py-2.5 text-sm"
               >
@@ -471,30 +319,26 @@ function DiapersWipes() {
             </div>
 
             <div>
-              <label
-                htmlFor="diaper-price"
-                className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]"
-              >
-                Maximum price: {money(maxPrice)}
+              <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-[#827a9d]">
+                Maximum price: ${maxPrice.toFixed(2)}
               </label>
 
               <input
-                id="diaper-price"
                 type="range"
-                min="0"
-                max="1000"
+                min="4"
+                max="25"
                 step="1"
                 value={maxPrice}
                 onChange={(event) => {
                   setMaxPrice(Number(event.target.value));
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 className="mt-3 w-full accent-[#9387cf]"
               />
 
               <div className="mt-1 flex justify-between text-xs text-[#928ba8]">
-                <span>$0</span>
-                <span>$1000</span>
+                <span>$4</span>
+                <span>$25</span>
               </div>
             </div>
 
@@ -510,231 +354,148 @@ function DiapersWipes() {
           </div>
         )}
 
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <p className="text-sm text-[#77718b]">
-            {filteredProducts.length} products found
-          </p>
-
-          <button
-            type="button"
-            onClick={refreshProducts}
-            disabled={loading}
-            className="text-xs font-semibold text-[#8173bf] transition hover:text-[#655a91] disabled:opacity-50"
+        {message && (
+          <div
+            role="status"
+            className="mb-5 flex items-center justify-between rounded-xl border border-[#d9d2f4] bg-white px-4 py-3 text-sm text-[#655a91]"
           >
-            {loading ? 'Refreshing...' : 'Refresh Products ↻'}
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="py-16 text-center">
-            <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#e0dcf4] border-t-[#9285ca]" />
-
-            <p className="mt-4 text-sm text-[#77718b]">
-              Loading the latest products...
-            </p>
-          </div>
-        ) : error ? (
-          <div className="rounded-3xl border border-rose-100 bg-white px-5 py-16 text-center">
-            <p className="text-lg font-semibold text-[#51496f]">
-              Could not load products
-            </p>
-
-            <p className="mt-2 text-sm text-[#918ba3]">
-              {error}
-            </p>
+            <span>{message}</span>
 
             <button
               type="button"
-              onClick={refreshProducts}
-              className="mt-5 rounded-xl bg-[#9285ca] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#7769b2]"
+              onClick={() => setMessage('')}
+              aria-label="Dismiss message"
+              className="ml-3 font-bold"
             >
-              Try Again
+              ×
             </button>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-5 rounded-xl border border-red-200 bg-white px-4 py-3 text-sm text-red-600"
+          >
+            {error}
+          </div>
+        )}
+
+        <div className="mb-5 flex items-center justify-between">
+          <p className="text-sm text-[#77718b]">
+            {loading
+              ? 'Loading products...'
+              : `${filteredProducts.length} products found`}
+          </p>
+
+          <p className="text-xs text-[#9992ae]">
+            Soft essentials for little ones
+          </p>
+        </div>
+
+        {loading && products.length === 0 ? (
+          <div className="rounded-3xl border border-[#e7e2f5] bg-white px-5 py-16 text-center">
+            <p className="text-sm text-[#77718b]">
+              Loading diapers and wipes...
+            </p>
           </div>
         ) : visibleProducts.length > 0 ? (
           <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
-            {visibleProducts.map((product, index) => {
-              const productId = getProductId(product);
-              const productType = getProductType(product);
-              const isSaved = wishlistIds.includes(productId);
-              const isBusy = busyId === productId;
-              const isOutOfStock = Number(product.stock ?? 0) <= 0;
-
-              return (
-                <article
-                  key={productId || `${product.name}-${index}`}
-                  className="group overflow-hidden rounded-2xl border border-[#e7e2f5] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-[#d8d1f0]/40"
+            {visibleProducts.map((product) => (
+              <article
+                key={product._id || product.id}
+                className="group overflow-hidden rounded-2xl border border-[#e7e2f5] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-[#d8d1f0]/40"
+              >
+                <Link
+                  to={`/product/${product._id || product.id}`}
+                  className="block overflow-hidden bg-[#f1efff]"
                 >
-                  <div className="relative overflow-hidden bg-[#f1efff]">
-                    <Link
-                      to={product._id ? `/product/${product._id}` : '#'}
-                      className="block"
-                    >
-                      {product.image ? (
-                        <img
-                          src={product.image}
-                          alt={product.name || 'Baby care product'}
-                          loading="lazy"
-                          className="h-40 w-full object-cover transition duration-500 group-hover:scale-105 sm:h-56"
-                          onError={(event) => {
-                            event.currentTarget.style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="flex h-40 items-center justify-center text-5xl sm:h-56">
-                          🧸
-                        </div>
-                      )}
-                    </Link>
+                  <img
+                    src={product.image}
+                    alt={product.name}
+                    loading="lazy"
+                    className="h-40 w-full object-cover transition duration-500 group-hover:scale-105 sm:h-56"
+                  />
+                </Link>
 
-                    <span className="absolute left-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-semibold text-[#7769b2] sm:left-3 sm:top-3 sm:text-xs">
-                      {product.age || 'All Ages'}
-                    </span>
+                <div className="p-3 sm:p-4">
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#9b91c5]">
+                    {product.category}
+                  </p>
+
+                  <Link
+                    to={`/product/${product._id || product.id}`}
+                    className="line-clamp-1 text-sm font-semibold text-[#39344f] hover:text-[#8173bf] sm:text-base"
+                  >
+                    {product.name}
+                  </Link>
+
+                  <p className="mt-1 line-clamp-1 text-xs text-[#918ba3]">
+                    {product.description}
+                  </p>
+
+                  <p className="mt-3 text-base font-bold text-[#655a91]">
+                    ${Number(product.price || 0).toFixed(2)}
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddToCart(product)}
+                      className="rounded-lg bg-[#9285ca] px-2 py-2 text-xs font-semibold text-white transition hover:bg-[#7769b2]"
+                    >
+                      Add to Cart
+                    </button>
 
                     <button
                       type="button"
                       onClick={() => handleAddToWishlist(product)}
-                      disabled={isBusy}
-                      aria-label={
-                        isSaved
-                          ? 'Remove from wishlist'
-                          : 'Add to wishlist'
-                      }
-                      className={`absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-white text-xl shadow-sm transition hover:scale-110 disabled:opacity-50 sm:right-3 sm:top-3 ${
-                        isSaved ? 'text-rose-500' : 'text-[#8173bf]'
-                      }`}
+                      className="rounded-lg border border-[#d9d2f4] bg-[#f7f5ff] px-2 py-2 text-xs font-semibold text-[#6e619e] transition hover:bg-[#eeeaff]"
                     >
-                      {isSaved ? '♥' : '♡'}
+                      ♡ Wishlist
                     </button>
                   </div>
-
-                  <div className="p-3 sm:p-4">
-                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#9b91c5]">
-                      {productType}
-                    </p>
-
-                    <Link
-                      to={product._id ? `/product/${product._id}` : '#'}
-                      className="block text-sm font-semibold text-[#39344f] hover:text-[#8173bf] sm:text-base"
-                    >
-                      <span className="line-clamp-2">
-                        {product.name}
-                      </span>
-                    </Link>
-
-                    <p className="mt-1 line-clamp-2 min-h-8 text-xs leading-4 text-[#918ba3]">
-                      {product.description ||
-                        'A gentle essential for your little one.'}
-                    </p>
-
-                    <p className="mt-3 text-base font-bold text-[#655a91]">
-                      {money(product.price)}
-                    </p>
-
-                    <p className="mt-1 text-[11px] text-[#918ba3]">
-                      {isOutOfStock
-                        ? 'Currently unavailable'
-                        : `${product.stock} in stock`}
-                    </p>
-
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleAddToCart(product)}
-                        disabled={isBusy || isOutOfStock}
-                        className="rounded-lg bg-[#9285ca] px-2 py-2 text-xs font-semibold text-white transition hover:bg-[#7769b2] disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {isOutOfStock
-                          ? 'Out of Stock'
-                          : isBusy
-                            ? 'Please wait...'
-                            : 'Add to Cart'}
-                      </button>
-
-                      <Link
-                        to={product._id ? `/product/${product._id}` : '#'}
-                        className="rounded-lg border border-[#d9d2f4] bg-[#f7f5ff] px-2 py-2 text-center text-xs font-semibold text-[#6e619e] transition hover:bg-[#eeeaff]"
-                      >
-                        View Details
-                      </Link>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                </div>
+              </article>
+            ))}
           </div>
-        ) : (
+        ) : !loading ? (
           <div className="rounded-3xl border border-dashed border-[#d9d2f4] bg-white px-5 py-16 text-center">
-            <div className="text-4xl">🧸</div>
-
-            <p className="mt-4 text-lg font-semibold text-[#51496f]">
+            <p className="text-lg font-semibold text-[#51496f]">
               No products found
             </p>
 
-            <p className="mt-2 text-sm leading-6 text-[#918ba3]">
-              Products assigned to the Diapers or Wipes category by the admin
-              will appear here. You can also try changing your search or filters.
+            <p className="mt-2 text-sm text-[#918ba3]">
+              Try changing your search or filters.
             </p>
 
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="rounded-xl border border-[#d9d2f4] bg-[#f7f5ff] px-5 py-2.5 text-sm font-semibold text-[#6e619e] transition hover:bg-[#eeeaff]"
-              >
-                Clear Filters
-              </button>
-
-              <button
-                type="button"
-                onClick={refreshProducts}
-                className="rounded-xl bg-[#9285ca] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#7769b2]"
-              >
-                Refresh Products
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-4 rounded-xl bg-[#9285ca] px-5 py-2.5 text-sm font-semibold text-white"
+            >
+              Clear Filters
+            </button>
           </div>
-        )}
+        ) : null}
 
-        {filteredProducts.length > 8 && (
+        {!loading && visibleCount < filteredProducts.length && (
           <div className="mt-10 flex flex-col items-center">
             <p className="mb-3 text-xs text-[#918ba3]">
               Showing {visibleProducts.length} of {filteredProducts.length}
             </p>
 
-            {visibleCount < filteredProducts.length ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setVisibleCount((count) =>
-                    Math.min(count + 8, filteredProducts.length)
-                  )
-                }
-                className="rounded-xl bg-[#9285ca] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#7769b2]"
-              >
-                View More Products ↓
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setVisibleCount(8)}
-                className="rounded-xl border border-[#d9d2f4] bg-white px-7 py-3 text-sm font-semibold text-[#6e619e] transition hover:bg-[#eeeaff]"
-              >
-                Show Less ↑
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((count) => count + ITEMS_PER_PAGE)
+              }
+              className="rounded-xl bg-[#9285ca] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#7769b2]"
+            >
+              View More Products
+            </button>
           </div>
         )}
-
-        <section className="mt-12 rounded-3xl border border-[#e6e1f7] bg-gradient-to-r from-[#eeebff] via-[#faf8ff] to-[#f4edff] px-6 py-7 text-center">
-          <p className="text-sm font-bold text-[#655a91]">
-            Little essentials, everyday comfort
-          </p>
-
-          <p className="mt-2 text-xs leading-5 text-[#918ba3]">
-            Thoughtful everyday care for your little one's changing routine.
-          </p>
-        </section>
       </main>
 
       <Footer />

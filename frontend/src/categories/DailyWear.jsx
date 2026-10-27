@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import axiosInstance from '../api/axiosInstance';
 
 const money = (price) => `$${Number(price || 0).toFixed(2)}`;
+
+const ITEMS_PER_PAGE = 8;
 
 function getProductsFromResponse(responseData) {
   if (Array.isArray(responseData)) return responseData;
@@ -14,22 +16,6 @@ function getProductsFromResponse(responseData) {
   }
   if (Array.isArray(responseData?.data)) return responseData.data;
   return [];
-}
-
-function isDailyWearProduct(product) {
-  const values = [
-    product.category,
-    product.type,
-    product.subcategory,
-  ].map((value) => String(value || '').trim().toLowerCase());
-
-  return values.some((value) =>
-    [
-      'daily wear',
-      'baby daily wear',
-      'everyday wear',
-    ].some((keyword) => value.includes(keyword))
-  );
 }
 
 export default function DailyWear() {
@@ -43,36 +29,49 @@ export default function DailyWear() {
   const [maxPrice, setMaxPrice] = useState(1000);
   const [selectedAge, setSelectedAge] = useState('All Ages');
   const [sortBy, setSortBy] = useState('default');
-  const [visibleCount, setVisibleCount] = useState(8);
+  const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
 
   const [wishlistIds, setWishlistIds] = useState([]);
   const [toast, setToast] = useState('');
   const [busyId, setBusyId] = useState('');
 
-  // Fetch the latest products from the backend.
-  // No hardcoded fallback products are used.
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchProducts() {
-      setLoading(true);
-      setError('');
-
+  // Fetch Daily Wear products with backend filtering and sorting.
+  const fetchProducts = useCallback(
+    async (signal) => {
       try {
-        const response = await axiosInstance.get('/products');
-        const serverProducts = getProductsFromResponse(response.data);
+        const params = {
+          category: 'Daily Wear',
+          sort:
+            sortBy === 'default'
+              ? 'featured'
+              : sortBy,
+          maxPrice,
+        };
 
-        const activeProducts = serverProducts.filter(
-          (product) => product.isActive !== false
-        );
+        if (search.trim()) {
+          params.search = search.trim();
+        }
 
-        const dailyWear = activeProducts.filter(isDailyWearProduct);
+        if (selectedAge !== 'All Ages') {
+          params.age = selectedAge;
+        }
 
-        if (!cancelled) {
-          setProducts(dailyWear);
+        const response = await axiosInstance.get('/products', {
+          params,
+          signal,
+        });
+
+        const dailyWearProducts = getProductsFromResponse(
+          response.data
+        ).filter((product) => product.isActive !== false);
+
+        if (!signal?.aborted) {
+          setProducts(dailyWearProducts);
+          setError('');
+          setVisibleCount(ITEMS_PER_PAGE);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!signal?.aborted) {
           setProducts([]);
           setError(
             err.response?.data?.message ||
@@ -80,18 +79,42 @@ export default function DailyWear() {
           );
         }
       } finally {
-        if (!cancelled) {
+        if (!signal?.aborted) {
           setLoading(false);
         }
       }
-    }
+    },
+    [search, maxPrice, selectedAge, sortBy]
+  );
 
-    fetchProducts();
+  // Reload products whenever search, filters or sorting changes.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const timer = setTimeout(() => {
+      setLoading(true);
+      fetchProducts(controller.signal);
+    }, 300);
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [retryCount]);
+  }, [fetchProducts, retryCount]);
+
+  // Refresh products every 15 seconds.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const interval = setInterval(() => {
+      fetchProducts(controller.signal);
+    }, 15000);
+
+    return () => {
+      clearInterval(interval);
+      controller.abort();
+    };
+  }, [fetchProducts]);
 
   // Load the signed-in user's wishlist.
   useEffect(() => {
@@ -120,6 +143,7 @@ export default function DailyWear() {
             wishlistProducts
               .map((item) => {
                 const product = item.productId || item.product || item;
+
                 return String(
                   product?._id || product?.id || item.productId || ''
                 );
@@ -150,33 +174,8 @@ export default function DailyWear() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const filteredProducts = products
-    .filter((product) =>
-      String(product.name || '')
-        .toLowerCase()
-        .includes(search.toLowerCase().trim())
-    )
-    .filter((product) => Number(product.price || 0) <= maxPrice)
-    .filter((product) => {
-      if (selectedAge === 'All Ages') return true;
-
-      return String(product.age || 'All Ages') === selectedAge;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'price-low') {
-        return Number(a.price || 0) - Number(b.price || 0);
-      }
-
-      if (sortBy === 'price-high') {
-        return Number(b.price || 0) - Number(a.price || 0);
-      }
-
-      if (sortBy === 'name') {
-        return String(a.name || '').localeCompare(String(b.name || ''));
-      }
-
-      return 0;
-    });
+  // Backend already handles search, price, age and sorting.
+  const filteredProducts = products;
 
   const displayedProducts = filteredProducts.slice(0, visibleCount);
 
@@ -271,7 +270,7 @@ export default function DailyWear() {
     setMaxPrice(1000);
     setSelectedAge('All Ages');
     setSortBy('default');
-    setVisibleCount(8);
+    setVisibleCount(ITEMS_PER_PAGE);
   }
 
   function retryLoading() {
@@ -319,7 +318,7 @@ export default function DailyWear() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setVisibleCount(8);
+                setVisibleCount(ITEMS_PER_PAGE);
               }}
               placeholder="Search daily wear..."
               className="w-full rounded-2xl border border-[#dce5d4] bg-white px-11 py-3.5 text-sm outline-none focus:border-[#9db79b] focus:ring-2 focus:ring-[#dcebd5]"
@@ -338,7 +337,7 @@ export default function DailyWear() {
             value={sortBy}
             onChange={(event) => {
               setSortBy(event.target.value);
-              setVisibleCount(8);
+              setVisibleCount(ITEMS_PER_PAGE);
             }}
             aria-label="Sort products"
             className="rounded-2xl border border-[#dce5d4] bg-white px-4 py-3 text-sm outline-none focus:border-[#9db79b]"
@@ -375,7 +374,7 @@ export default function DailyWear() {
                 value={maxPrice}
                 onChange={(event) => {
                   setMaxPrice(Number(event.target.value));
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 className="w-full accent-[#829a75]"
               />
@@ -399,7 +398,7 @@ export default function DailyWear() {
                 value={selectedAge}
                 onChange={(event) => {
                   setSelectedAge(event.target.value);
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 className="w-full rounded-xl border border-[#dce5d4] bg-[#fbfcf7] px-4 py-3 text-sm outline-none focus:border-[#9db79b]"
               >
@@ -595,14 +594,17 @@ export default function DailyWear() {
           </div>
         )}
 
-        {!loading && !error && filteredProducts.length > 8 && (
+        {!loading && !error && filteredProducts.length > ITEMS_PER_PAGE && (
           <div className="mt-10 text-center">
             {visibleCount < filteredProducts.length ? (
               <button
                 type="button"
                 onClick={() =>
                   setVisibleCount((count) =>
-                    Math.min(count + 8, filteredProducts.length)
+                    Math.min(
+                      count + ITEMS_PER_PAGE,
+                      filteredProducts.length
+                    )
                   )
                 }
                 className="rounded-full border border-[#bfcfb3] bg-white px-8 py-3.5 text-sm font-bold text-[#52694a] shadow-sm transition hover:bg-[#eaf0e2]"
@@ -612,7 +614,7 @@ export default function DailyWear() {
             ) : (
               <button
                 type="button"
-                onClick={() => setVisibleCount(8)}
+                onClick={() => setVisibleCount(ITEMS_PER_PAGE)}
                 className="rounded-full border border-[#bfcfb3] bg-white px-8 py-3.5 text-sm font-bold text-[#52694a] transition hover:bg-[#eaf0e2]"
               >
                 Show Less ↑

@@ -1,14 +1,17 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import axiosInstance from '../api/axiosInstance';
 import { useAuth } from '../context/AuthContext';
+
+const ITEMS_PER_PAGE = 8;
 
 function normalizeWishlist(data) {
   const products =
     data?.wishlist?.products ??
     data?.products ??
     data?.wishlist ??
+    data?.data?.products ??
     [];
 
   if (!Array.isArray(products)) return [];
@@ -44,55 +47,84 @@ function BoysClothing() {
   const [wishlist, setWishlist] = useState([]);
   const [notice, setNotice] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(8);
+  const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    let cancelled = false;
+  // Fetch products from backend using category, search, filters and sorting.
+  const fetchProducts = useCallback(async (signal) => {
+    try {
+      const params = {
+        category: 'Boys Clothing',
+        sort: sortBy,
+      };
 
-    async function loadProducts() {
-      try {
-        const response = await axiosInstance.get('/products');
-        const list = getProductList(response.data);
+      if (search.trim()) {
+        params.search = search.trim();
+      }
 
-        const boysClothing = list.filter((product) => {
-          const category = String(product.category || '')
-            .trim()
-            .toLowerCase();
+      if (minPrice !== '') {
+        params.minPrice = Number(minPrice);
+      }
 
-          return (
-            product.isActive !== false &&
-            (category === "boys' clothing" ||
-              category === 'boys clothing')
-          );
-        });
+      if (maxPrice !== '') {
+        params.maxPrice = Number(maxPrice);
+      }
 
-        if (!cancelled) {
-          setProducts(boysClothing);
-          setLoadError('');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setLoadError(
-            error.response?.data?.message ||
-              'Unable to load boys clothing products.'
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+      const response = await axiosInstance.get('/products', {
+        params,
+        signal,
+      });
+
+      const boysClothing = getProductList(response.data).filter(
+        (product) => product.isActive !== false
+      );
+
+      if (!signal?.aborted) {
+        setProducts(boysClothing);
+        setLoadError('');
+        setVisibleCount(ITEMS_PER_PAGE);
+      }
+    } catch (error) {
+      if (!signal?.aborted) {
+        setLoadError(
+          error.response?.data?.message ||
+            'Unable to load boys clothing products.'
+        );
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
       }
     }
+  }, [search, minPrice, maxPrice, sortBy]);
 
-    loadProducts();
+  // Reload products when search, price filters or sorting changes.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const timer = setTimeout(() => {
+      setLoading(true);
+      fetchProducts(controller.signal);
+    }, 300);
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [fetchProducts]);
+
+  // Automatically refresh the current category.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchProducts();
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [fetchProducts]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -102,81 +134,49 @@ function BoysClothing() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const fetchWishlist = useCallback(async () => {
+    if (!isAuthenticated) {
+      setWishlist([]);
+      return;
+    }
+
+    try {
+      const response = await axiosInstance.get('/wishlist');
+      setWishlist(normalizeWishlist(response.data));
+    } catch (error) {
+      if (
+        error.response?.status !== 401 &&
+        error.response?.status !== 403
+      ) {
+        console.error('Unable to load wishlist:', error);
+      }
+    }
+  }, [isAuthenticated]);
+
   useEffect(() => {
     let cancelled = false;
 
-    async function loadWishlist() {
-      if (!isAuthenticated) {
-        setWishlist([]);
-        return;
+    const timer = setTimeout(() => {
+      if (!cancelled) {
+        fetchWishlist();
       }
-
-      try {
-        const response = await axiosInstance.get('/wishlist');
-
-        if (!cancelled) {
-          setWishlist(normalizeWishlist(response.data));
-        }
-      } catch (error) {
-        if (
-          !cancelled &&
-          error.response?.status !== 401 &&
-          error.response?.status !== 403
-        ) {
-          console.error('Unable to load wishlist:', error);
-        }
-      }
-    }
-
-    loadWishlist();
+    }, 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [isAuthenticated]);
+  }, [fetchWishlist]);
 
-  const filteredProducts = useMemo(() => {
-    let result = products.filter((product) => {
-      const searchText = search.trim().toLowerCase();
-
-      const matchesSearch =
-        String(product.name || '').toLowerCase().includes(searchText) ||
-        String(product.description || '').toLowerCase().includes(searchText);
-
-      const price = Number(product.price || 0);
-      const matchesMin = minPrice === '' || price >= Number(minPrice);
-      const matchesMax = maxPrice === '' || price <= Number(maxPrice);
-
-      return matchesSearch && matchesMin && matchesMax;
-    });
-
-    if (sortBy === 'price-low') {
-      result = [...result].sort(
-        (a, b) => Number(a.price) - Number(b.price)
-      );
-    }
-
-    if (sortBy === 'price-high') {
-      result = [...result].sort(
-        (a, b) => Number(b.price) - Number(a.price)
-      );
-    }
-
-    if (sortBy === 'name') {
-      result = [...result].sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''))
-      );
-    }
-
-    return result;
-  }, [products, search, minPrice, maxPrice, sortBy]);
+  // The backend has already filtered and sorted the products.
+  const filteredProducts = useMemo(() => products, [products]);
 
   const clearFilters = () => {
     setSearch('');
     setSortBy('featured');
     setMinPrice('');
     setMaxPrice('');
-    setVisibleCount(8);
+    setVisibleCount(ITEMS_PER_PAGE);
   };
 
   const toggleWishlist = async (product) => {
@@ -230,7 +230,7 @@ function BoysClothing() {
       return;
     }
 
-    if (Number(product.stock) <= 0) {
+    if (Number(product.stock ?? 0) <= 0) {
       setNotice({
         type: 'error',
         message: 'This product is out of stock.',
@@ -292,9 +292,11 @@ function BoysClothing() {
               <span className="rounded-full border border-[#dce5d5] bg-white/60 px-4 py-2">
                 Soft & Comfortable
               </span>
+
               <span className="rounded-full border border-[#dce5d5] bg-white/60 px-4 py-2">
                 Everyday Favourites
               </span>
+
               <span className="rounded-full border border-[#dce5d5] bg-white/60 px-4 py-2">
                 Little Adventures
               </span>
@@ -333,9 +335,11 @@ function BoysClothing() {
               <p className="mb-2 text-xs font-bold uppercase tracking-[0.25em] text-[#9b8265]">
                 Thoughtfully chosen
               </p>
+
               <h2 className="font-serif text-3xl font-semibold text-[#34483d] sm:text-4xl">
                 The Boys' Collection
               </h2>
+
               <p className="mt-3 max-w-xl text-sm leading-6 text-[#788176]">
                 Everyday favourites, playful outfits and comfortable
                 essentials for every little adventure.
@@ -359,7 +363,7 @@ function BoysClothing() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setVisibleCount(8);
+                  setVisibleCount(ITEMS_PER_PAGE);
                 }}
                 placeholder="Search boys' clothing..."
                 aria-label="Search boys' clothing"
@@ -369,7 +373,10 @@ function BoysClothing() {
 
             <select
               value={sortBy}
-              onChange={(event) => setSortBy(event.target.value)}
+              onChange={(event) => {
+                setSortBy(event.target.value);
+                setVisibleCount(ITEMS_PER_PAGE);
+              }}
               aria-label="Sort products"
               className="rounded-full border border-[#e3e8dc] bg-white px-5 py-3 text-sm text-[#526b55] outline-none focus:border-[#829777]"
             >
@@ -414,7 +421,7 @@ function BoysClothing() {
                     value={minPrice}
                     onChange={(event) => {
                       setMinPrice(event.target.value);
-                      setVisibleCount(8);
+                      setVisibleCount(ITEMS_PER_PAGE);
                     }}
                     placeholder="Enter minimum price"
                     className="mt-2 w-full rounded-xl border border-[#e3e8dc] bg-[#fbfaf6] px-4 py-3 text-sm text-[#34483d] outline-none focus:border-[#829777]"
@@ -429,7 +436,7 @@ function BoysClothing() {
                     value={maxPrice}
                     onChange={(event) => {
                       setMaxPrice(event.target.value);
-                      setVisibleCount(8);
+                      setVisibleCount(ITEMS_PER_PAGE);
                     }}
                     placeholder="Enter maximum price"
                     className="mt-2 w-full rounded-xl border border-[#e3e8dc] bg-[#fbfaf6] px-4 py-3 text-sm text-[#34483d] outline-none focus:border-[#829777]"
@@ -442,7 +449,9 @@ function BoysClothing() {
           {/* Active filters */}
           {(search || minPrice !== '' || maxPrice !== '') && (
             <div className="mb-6 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-[#788176]">Active filters:</span>
+              <span className="text-xs text-[#788176]">
+                Active filters:
+              </span>
 
               {search && (
                 <span className="rounded-full bg-[#edf4e9] px-3 py-1.5 text-xs text-[#526b55]">
@@ -476,20 +485,27 @@ function BoysClothing() {
           {loading ? (
             <div className="py-20 text-center">
               <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#e3e8dc] border-t-[#526b55]" />
+
               <p className="mt-4 text-sm text-[#788176]">
                 Finding little wardrobe favourites...
               </p>
             </div>
-          ) : loadError ? (
+          ) : loadError && products.length === 0 ? (
             <div className="rounded-3xl border border-red-200 bg-red-50 px-6 py-12 text-center">
               <p className="text-lg font-semibold text-red-700">
                 Products could not be loaded
               </p>
-              <p className="mt-2 text-sm text-red-600">{loadError}</p>
+
+              <p className="mt-2 text-sm text-red-600">
+                {loadError}
+              </p>
 
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => {
+                  setLoading(true);
+                  fetchProducts();
+                }}
                 className="mt-5 rounded-full bg-[#526b55] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#3f5743]"
               >
                 Try Again
@@ -497,7 +513,9 @@ function BoysClothing() {
             </div>
           ) : filteredProducts.length === 0 ? (
             <div className="rounded-3xl border border-[#e3e8dc] bg-white px-6 py-16 text-center">
-              <div className="text-4xl" aria-hidden="true">♡</div>
+              <div className="text-4xl" aria-hidden="true">
+                ♡
+              </div>
 
               <h3 className="mt-4 font-serif text-2xl font-semibold text-[#34483d]">
                 No little favourites found
@@ -522,7 +540,7 @@ function BoysClothing() {
                 {filteredProducts.slice(0, visibleCount).map((product) => {
                   const productId = String(product._id);
                   const isWishlisted = wishlist.includes(productId);
-                  const isOutOfStock = Number(product.stock) <= 0;
+                  const isOutOfStock = Number(product.stock ?? 0) <= 0;
 
                   return (
                     <article
@@ -541,6 +559,10 @@ function BoysClothing() {
                               src={product.image}
                               alt={product.name}
                               loading="lazy"
+                              onError={(event) => {
+                                event.currentTarget.onerror = null;
+                                event.currentTarget.style.display = 'none';
+                              }}
                               className="h-64 w-full object-cover transition duration-500 group-hover:scale-[1.04] sm:h-72"
                             />
                           ) : (
@@ -651,13 +673,15 @@ function BoysClothing() {
                   {visibleCount < filteredProducts.length ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        setVisibleCount((previous) => previous + 8)
-                      }
+                      onClick={() => {
+                        setVisibleCount((previous) => previous + 8);
+                      }}
                       className="rounded-full border border-[#cbd8c2] bg-white px-8 py-3.5 text-sm font-semibold text-[#526b55] transition hover:bg-[#edf4e9]"
                     >
                       View More Products
-                      <span className="ml-2" aria-hidden="true">↓</span>
+                      <span className="ml-2" aria-hidden="true">
+                        ↓
+                      </span>
                     </button>
                   ) : (
                     <button
@@ -671,7 +695,9 @@ function BoysClothing() {
                       className="rounded-full border border-[#cbd8c2] bg-white px-8 py-3.5 text-sm font-semibold text-[#526b55] transition hover:bg-[#edf4e9]"
                     >
                       Show Less
-                      <span className="ml-2" aria-hidden="true">↑</span>
+                      <span className="ml-2" aria-hidden="true">
+                        ↑
+                      </span>
                     </button>
                   )}
                 </div>

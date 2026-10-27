@@ -22,6 +22,7 @@ function getFeedingCategory(product) {
     product?.type,
     product?.subcategory,
     product?.subCategory,
+    product?.name,
   ]
     .filter(Boolean)
     .map((value) => String(value).toLowerCase());
@@ -71,6 +72,7 @@ function BabyFeeding() {
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('success');
   const [addingProduct, setAddingProduct] = useState('');
+
   const [wishlistItems, setWishlistItems] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('wishlist') || '[]');
@@ -91,81 +93,71 @@ function BabyFeeding() {
     setMessageType(type);
   };
 
-  const fetchProducts = async (showLoading = true) => {
-    if (showLoading) setLoading(true);
-    setRefreshing(true);
-    setLoadError('');
-
-    try {
-      const response = await axiosInstance.get('/products');
-      const allProducts = getProductsFromResponse(response.data);
-
-      const activeFeedingProducts = allProducts
-        .filter((product) => product && product.isActive !== false)
-        .map((product) => ({
-          ...product,
-          _id: getProductId(product),
-          price: Number(product.price),
-          category: getFeedingCategory(product),
-        }))
-        .filter(
-          (product) =>
-            product._id &&
-            product.category &&
-            Number.isFinite(product.price) &&
-            product.price >= 0
-        );
-
-      setProducts(activeFeedingProducts);
-    } catch (error) {
-      setLoadError(
-        error.response?.data?.message ||
-          'Could not load feeding products. Please try again.'
-      );
-      setProducts([]);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
+  // Fetch products using backend category, search, age, price and sorting.
   useEffect(() => {
     let cancelled = false;
 
     const loadProducts = async () => {
+      setLoading(true);
+      setLoadError('');
+
       try {
-        const response = await axiosInstance.get('/products');
+        const params = {
+          category: 'feeding',
+          sort: sortBy,
+          maxPrice,
+        };
+
+        if (search.trim()) {
+          params.search = search.trim();
+        }
+
+        if (category !== 'All') {
+          params.productCategory = category;
+        }
+
+        if (age !== 'All') {
+          params.age = age;
+        }
+
+        const response = await axiosInstance.get('/products', {
+          params,
+        });
 
         if (cancelled) return;
 
         const allProducts = getProductsFromResponse(response.data);
 
-        const activeFeedingProducts = allProducts
+        const feedingProducts = allProducts
           .filter((product) => product && product.isActive !== false)
           .map((product) => ({
             ...product,
             _id: getProductId(product),
             price: Number(product.price),
-            category: getFeedingCategory(product),
+            category:
+              product.category ||
+              product.type ||
+              product.subcategory ||
+              product.subCategory ||
+              'Baby Feeding',
           }))
           .filter(
             (product) =>
               product._id &&
-              product.category &&
               Number.isFinite(product.price) &&
-              product.price >= 0
+              product.price >= 0 &&
+              getFeedingCategory(product)
           );
 
-        setProducts(activeFeedingProducts);
-        setLoadError('');
+        setProducts(feedingProducts);
       } catch (error) {
-        if (cancelled) return;
-
-        setLoadError(
-          error.response?.data?.message ||
-            'Could not load feeding products. Please try again.'
-        );
-        setProducts([]);
+        if (!cancelled) {
+          setProducts([]);
+          setLoadError(
+            error.response?.data?.message ||
+              'Could not load feeding products. Please try again.'
+          );
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -174,12 +166,66 @@ function BabyFeeding() {
       }
     };
 
-    loadProducts();
+    const timer = setTimeout(loadProducts, 250);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, []);
+  }, [search, category, age, maxPrice, sortBy]);
+
+  const fetchProducts = async () => {
+    setRefreshing(true);
+    setLoadError('');
+
+    try {
+      const params = {
+        category: 'feeding',
+        sort: sortBy,
+        maxPrice,
+      };
+
+      if (search.trim()) params.search = search.trim();
+      if (category !== 'All') params.productCategory = category;
+      if (age !== 'All') params.age = age;
+
+      const response = await axiosInstance.get('/products', {
+        params,
+      });
+
+      const allProducts = getProductsFromResponse(response.data);
+
+      const feedingProducts = allProducts
+        .filter((product) => product && product.isActive !== false)
+        .map((product) => ({
+          ...product,
+          _id: getProductId(product),
+          price: Number(product.price),
+          category:
+            product.category ||
+            product.type ||
+            product.subcategory ||
+            product.subCategory ||
+            'Baby Feeding',
+        }))
+        .filter(
+          (product) =>
+            product._id &&
+            Number.isFinite(product.price) &&
+            product.price >= 0 &&
+            getFeedingCategory(product)
+        );
+
+      setProducts(feedingProducts);
+    } catch (error) {
+      setLoadError(
+        error.response?.data?.message ||
+          'Could not load feeding products. Please try again.'
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const fetchWishlist = async () => {
     try {
@@ -201,7 +247,10 @@ function BabyFeeding() {
         const savedWishlist = JSON.parse(
           localStorage.getItem('wishlist') || '[]'
         );
-        setWishlistItems(Array.isArray(savedWishlist) ? savedWishlist : []);
+
+        setWishlistItems(
+          Array.isArray(savedWishlist) ? savedWishlist : []
+        );
       } catch {
         setWishlistItems([]);
       }
@@ -218,6 +267,7 @@ function BabyFeeding() {
         if (cancelled) return;
 
         const data = response.data;
+
         const wishlist =
           data?.wishlist?.products ||
           data?.products ||
@@ -235,7 +285,10 @@ function BabyFeeding() {
           const savedWishlist = JSON.parse(
             localStorage.getItem('wishlist') || '[]'
           );
-          setWishlistItems(Array.isArray(savedWishlist) ? savedWishlist : []);
+
+          setWishlistItems(
+            Array.isArray(savedWishlist) ? savedWishlist : []
+          );
         } catch {
           setWishlistItems([]);
         }
@@ -252,64 +305,33 @@ function BabyFeeding() {
 
     return () => {
       cancelled = true;
-      window.removeEventListener('wishlistUpdated', handleWishlistUpdate);
+      window.removeEventListener(
+        'wishlistUpdated',
+        handleWishlistUpdate
+      );
     };
   }, []);
 
-  const categories = [
-    'All',
-    ...new Set(products.map((product) => product.category).filter(Boolean)),
-  ];
+  const categories = useMemo(
+    () => [
+      'All',
+      ...new Set(
+        products.map((product) => product.category).filter(Boolean)
+      ),
+    ],
+    [products]
+  );
 
-  const ages = [
-    'All',
-    ...new Set(products.map((product) => product.age).filter(Boolean)),
-  ];
+  const ages = useMemo(
+    () => [
+      'All',
+      ...new Set(products.map((product) => product.age).filter(Boolean)),
+    ],
+    [products]
+  );
 
-  const filteredProducts = useMemo(() => {
-    const result = products.filter((product) => {
-      const matchesSearch = [
-        product.name,
-        product.description,
-        product.category,
-        product.type,
-        product.age,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase());
-
-      const matchesCategory =
-        category === 'All' || product.category === category;
-
-      const matchesAge = age === 'All' || product.age === age;
-      const matchesPrice = product.price <= maxPrice;
-
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        matchesAge &&
-        matchesPrice
-      );
-    });
-
-    if (sortBy === 'price-low') {
-      result.sort((a, b) => a.price - b.price);
-    }
-
-    if (sortBy === 'price-high') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    if (sortBy === 'name') {
-      result.sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''))
-      );
-    }
-
-    return result;
-  }, [products, search, category, age, maxPrice, sortBy]);
+  // Products are already filtered and sorted by the backend.
+  const filteredProducts = products;
 
   const visibleProducts = filteredProducts.slice(0, visibleCount);
 
@@ -324,7 +346,10 @@ function BabyFeeding() {
     }
 
     if (Number(product.stock ?? 0) <= 0) {
-      showMessage('Sorry, this product is currently out of stock.', 'error');
+      showMessage(
+        'Sorry, this product is currently out of stock.',
+        'error'
+      );
       return;
     }
 
@@ -338,7 +363,11 @@ function BabyFeeding() {
       });
 
       window.dispatchEvent(new Event('cartUpdated'));
-      showMessage(`${product.name} added to cart successfully!`, 'success');
+
+      showMessage(
+        `${product.name} added to cart successfully!`,
+        'success'
+      );
     } catch (error) {
       const errorMessage =
         error.response?.data?.message ||
@@ -375,12 +404,18 @@ function BabyFeeding() {
         : wishlistItems;
 
       const alreadyAdded = currentWishlist.some((item) => {
-        const itemId = getProductId(item?.product || item?.productId || item);
+        const itemId = getProductId(
+          item?.product || item?.productId || item
+        );
+
         return itemId === productId;
       });
 
       if (alreadyAdded) {
-        showMessage('This product is already in your wishlist!', 'info');
+        showMessage(
+          'This product is already in your wishlist!',
+          'info'
+        );
         return;
       }
 
@@ -389,10 +424,17 @@ function BabyFeeding() {
       const updatedWishlist = [...currentWishlist, product];
 
       setWishlistItems(updatedWishlist);
-      localStorage.setItem('wishlist', JSON.stringify(updatedWishlist));
+      localStorage.setItem(
+        'wishlist',
+        JSON.stringify(updatedWishlist)
+      );
+
       window.dispatchEvent(new Event('wishlistUpdated'));
 
-      showMessage(`${product.name} added to your wishlist!`, 'success');
+      showMessage(
+        `${product.name} added to your wishlist!`,
+        'success'
+      );
     } catch (error) {
       showMessage(
         error.response?.data?.message ||
@@ -428,6 +470,7 @@ function BabyFeeding() {
           }`}
         >
           <span className="flex-1">{message}</span>
+
           <button
             type="button"
             onClick={() => setMessage('')}
@@ -478,7 +521,10 @@ function BabyFeeding() {
 
           <select
             value={sortBy}
-            onChange={(event) => setSortBy(event.target.value)}
+            onChange={(event) => {
+              setSortBy(event.target.value);
+              setVisibleCount(8);
+            }}
             className="rounded-xl border border-[#e8e1c9] bg-white px-4 py-3 text-sm outline-none focus:border-[#c9dce9]"
             aria-label="Sort products"
           >
@@ -490,7 +536,7 @@ function BabyFeeding() {
 
           <button
             type="button"
-            onClick={() => fetchProducts(false)}
+            onClick={fetchProducts}
             disabled={refreshing}
             className="rounded-xl border border-[#e8e1c9] bg-white px-4 py-3 text-sm font-semibold text-[#527b8c] transition hover:bg-[#edf7fb] disabled:opacity-60"
           >
@@ -602,11 +648,13 @@ function BabyFeeding() {
               Products could not be loaded
             </p>
 
-            <p className="mt-2 text-sm text-[#8993a0]">{loadError}</p>
+            <p className="mt-2 text-sm text-[#8993a0]">
+              {loadError}
+            </p>
 
             <button
               type="button"
-              onClick={() => fetchProducts()}
+              onClick={fetchProducts}
               className="mt-4 rounded-xl bg-[#dceef5] px-5 py-2.5 text-sm font-semibold text-[#426e80]"
             >
               Try Again
@@ -621,6 +669,7 @@ function BabyFeeding() {
                 const itemId = getProductId(
                   item?.product || item?.productId || item
                 );
+
                 return itemId === productId;
               });
 

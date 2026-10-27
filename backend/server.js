@@ -1,5 +1,3 @@
-// File: backend/server.js
-
 require('dotenv').config();
 
 const express = require('express');
@@ -14,6 +12,7 @@ const cartRoutes = require('./routes/cartRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const userRoutes = require('./routes/userRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
+const profileRoutes = require('./routes/profileRoutes');
 const errorMiddleware = require('./middlewares/errorMiddleware');
 
 // Allowed frontend origins
@@ -24,7 +23,7 @@ const allowedOrigins = [
   'http://localhost:5176',
   'http://localhost:5177',
   'https://baby-store-beryl.vercel.app',
-  'https://baby-store-guevjonql-rukiyanusha123-8186s-projects.vercel.app'
+  'https://baby-store-guevjonql-rukiyanusha123-8186s-projects.vercel.app',
 ];
 
 // CORS configuration
@@ -40,12 +39,15 @@ app.use(
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true
+    credentials: true,
   })
 );
 
 // Handle JSON request bodies
 app.use(express.json());
+
+// Serve uploaded profile images
+app.use('/uploads', express.static('uploads'));
 
 // Backend health check
 app.get('/', (req, res) => {
@@ -59,6 +61,7 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/wishlist', wishlistRoutes);
+app.use('/api/profile', profileRoutes);
 
 // Error handling middleware
 app.use(errorMiddleware);

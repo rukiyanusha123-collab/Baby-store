@@ -30,8 +30,8 @@ const getAllProducts = async (req, res, next) => {
     if (req.query.category) {
       const requestedCategory = String(req.query.category).trim();
 
-      // Feeding category: match relevant product fields.
       if (requestedCategory.toLowerCase() === 'feeding') {
+        // Products that belong to the feeding category.
         const feedingKeywords = [
           'feeding',
           'bottle',
@@ -44,10 +44,51 @@ const getAllProducts = async (req, res, next) => {
           'snack pot',
           'food jar',
           'mealtime',
+          'sippy',
+          'sterilizer',
+          'bottle warmer',
+          'breast pump',
+          'milk storage',
+          'food feeder',
+          'weaning',
+          'high chair',
         ];
 
         const feedingRegex = new RegExp(
           feedingKeywords.map(escapeRegex).join('|'),
+          'i'
+        );
+
+        // Categories that must not appear in Feeding.
+        const excludedCategories = [
+          'accessories',
+          'baby accessories',
+          'clothing',
+          'baby clothing',
+          'boys clothing',
+          'girls clothing',
+          'toys',
+          'baby toys',
+          'bedding',
+          'baby bedding',
+          'skincare',
+          'baby skincare',
+          'baby care',
+          'diapers',
+          'diapers & wipes',
+          'wipes',
+          'shoes',
+          'baby shoes',
+          'strollers',
+          'baby strollers',
+          'gifts',
+          'baby gifts',
+          'healthcare',
+          'baby healthcare',
+        ];
+
+        const excludedRegex = new RegExp(
+          `^(?:${excludedCategories.map(escapeRegex).join('|')})$`,
           'i'
         );
 
@@ -58,7 +99,15 @@ const getAllProducts = async (req, res, next) => {
               { type: feedingRegex },
               { subcategory: feedingRegex },
               { subCategory: feedingRegex },
-              { name: feedingRegex },
+            ],
+          },
+          {
+            category: { $not: excludedRegex },
+          },
+          {
+            $or: [
+              { category: { $exists: false } },
+              { category: { $not: excludedRegex } },
             ],
           },
         ];

@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { AuthContext } from './AuthContext.js';
 import axiosInstance from '../api/axiosInstance';
@@ -58,6 +57,19 @@ export const AuthProvider = ({ children }) => {
     return response.data;
   };
 
+  const updateUser = (updatedUser) => {
+    setUser((previousUser) => {
+      const newUser = {
+        ...previousUser,
+        ...updatedUser,
+      };
+
+      localStorage.setItem('user', JSON.stringify(newUser));
+
+      return newUser;
+    });
+  };
+
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
@@ -75,6 +87,7 @@ export const AuthProvider = ({ children }) => {
     register,
     login,
     logout,
+    updateUser,
   };
 
   return (

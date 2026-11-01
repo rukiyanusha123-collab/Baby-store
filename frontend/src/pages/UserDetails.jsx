@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import Navbar from '../components/Navbar';
@@ -31,7 +30,8 @@ const addressFields = [
 ];
 
 export default function UserDetails() {
-  const { user, token } = useAuth();
+  const { user, token, updateUser } = useAuth();
+
   const currentUser = typeof user === 'object' && user ? user : {};
 
   const [formData, setFormData] = useState(() => getUserDetails(user));
@@ -40,17 +40,28 @@ export default function UserDetails() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [previewImage, setPreviewImage] = useState('');
+  const [imageLoading, setImageLoading] = useState(false);
+  const [imageMessage, setImageMessage] = useState('');
+  const [imageError, setImageError] = useState('');
+
+  const fileInputRef = useRef(null);
+
   if (!token) {
     return <Navigate to="/login" replace />;
   }
 
   const userName = formData.name.trim() || 'User';
   const email = currentUser.email || '';
+
   const profileImage =
+    previewImage ||
     currentUser.profileImage ||
     currentUser.profilePicture ||
     currentUser.avatar ||
     '';
+
   const firstLetter = userName.charAt(0).toUpperCase() || '?';
 
   const handleChange = (event) => {
@@ -60,6 +71,89 @@ export default function UserDetails() {
       ...previous,
       [name]: name === 'pincode' ? value.replace(/\D/g, '').slice(0, 6) : value,
     }));
+  };
+
+  const handleImageSelect = (event) => {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    setImageMessage('');
+    setImageError('');
+
+    if (!file.type.startsWith('image/')) {
+      setImageError('Please select a valid image file.');
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      setImageError('Image size should be less than 2 MB.');
+      event.target.value = '';
+      return;
+    }
+
+    setSelectedImage(file);
+    setPreviewImage(URL.createObjectURL(file));
+  };
+
+  const handleImageUpload = async () => {
+    if (!selectedImage) {
+      setImageError('Please select an image first.');
+      return;
+    }
+
+    setImageLoading(true);
+    setImageMessage('');
+    setImageError('');
+
+    try {
+      const formData = new FormData();
+      formData.append('profileImage', selectedImage);
+
+      const response = await axiosInstance.post(
+        '/profile/upload',
+        formData
+      );
+
+      const updatedUser = response.data?.user;
+
+      updateUser({
+        ...(updatedUser || {}),
+        profileImage:
+          response.data?.profileImage ||
+          updatedUser?.profileImage ||
+          '',
+      });
+
+      setSelectedImage(null);
+      setPreviewImage('');
+      setImageMessage(
+        response.data?.message || 'Profile image updated successfully!'
+      );
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    } catch (uploadError) {
+      setImageError(
+        uploadError.response?.data?.message ||
+          'Could not upload your profile image. Please try again.'
+      );
+    } finally {
+      setImageLoading(false);
+    }
+  };
+
+  const handleCancelImage = () => {
+    setSelectedImage(null);
+    setPreviewImage('');
+    setImageMessage('');
+    setImageError('');
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleSave = async (event) => {
@@ -122,11 +216,7 @@ export default function UserDetails() {
         address: updatedUser?.address ?? fullAddress,
       };
 
-      try {
-        localStorage.setItem('user', JSON.stringify(savedUser));
-      } catch {
-        // The backend save has already been completed.
-      }
+      updateUser(savedUser);
 
       setFormData(getUserDetails(savedUser));
       setIsEditing(false);
@@ -200,17 +290,19 @@ export default function UserDetails() {
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#BD718A]">
                 Your account
               </p>
+
               <h1 className="mt-2 text-3xl font-semibold text-[#67475D] sm:text-4xl">
                 User Details
               </h1>
+
               <p className="mt-3 text-sm text-[#8F7885]">
                 View and manage your personal and delivery information.
               </p>
             </div>
 
             <div className="p-6 sm:p-10">
-              <div className="flex flex-col items-center gap-4 border-b border-[#F4E8ED] pb-8 sm:flex-row">
-                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-[#FCE8EF] bg-[#FFF0F4] text-4xl font-bold text-[#B85F7B]">
+              <div className="flex flex-col items-center gap-5 border-b border-[#F4E8ED] pb-8 sm:flex-row">
+                <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-[#FCE8EF] bg-[#FFF0F4] text-4xl font-bold text-[#B85F7B] shadow-sm">
                   {profileImage ? (
                     <img
                       src={profileImage}
@@ -226,28 +318,87 @@ export default function UserDetails() {
                   <h2 className="text-2xl font-semibold text-[#67475D]">
                     {userName}
                   </h2>
+
                   <p className="mt-1 text-sm text-[#9B8794]">
                     {email || 'Email address not available'}
                   </p>
+
                   <p className="mt-2 text-sm text-[#BD718A]">
                     Welcome to Bellaby!
                   </p>
-                </div>
 
-                {!isEditing && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMessage('');
-                      setError('');
-                      setIsEditing(true);
-                    }}
-                    className="rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#C76580] sm:ml-auto"
-                  >
-                    Edit Details
-                  </button>
-                )}
+                  <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={imageLoading}
+                      className="rounded-full bg-[#D97991] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C76580] disabled:opacity-60"
+                    >
+                      {currentUser.profileImage || previewImage
+                        ? 'Change Photo'
+                        : 'Upload Profile Photo'}
+                    </button>
+
+                    {selectedImage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleImageUpload}
+                          disabled={imageLoading}
+                          className="rounded-full bg-[#83B9A0] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6DA68B] disabled:opacity-60"
+                        >
+                          {imageLoading ? 'Uploading...' : 'Save Photo'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleCancelImage}
+                          disabled={imageLoading}
+                          className="rounded-full border border-[#E8C6D2] px-5 py-2.5 text-sm font-semibold text-[#B85F7B] transition hover:bg-[#FFF0F4] disabled:opacity-60"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageSelect}
+                    className="hidden"
+                  />
+
+                  <p className="mt-3 text-xs text-[#A8949F]">
+                    JPG, PNG or other image formats. Maximum size: 2 MB.
+                  </p>
+                </div>
               </div>
+
+              {imageLoading && (
+                <p className="mt-6 rounded-xl border border-[#E8D9EF] bg-[#FAF5FC] p-4 text-sm text-[#80618A]">
+                  Uploading your profile photo. Please wait...
+                </p>
+              )}
+
+              {imageMessage && (
+                <p
+                  role="status"
+                  className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+                >
+                  {imageMessage}
+                </p>
+              )}
+
+              {imageError && (
+                <p
+                  role="alert"
+                  className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+                >
+                  {imageError}
+                </p>
+              )}
 
               {message && (
                 <p
@@ -282,9 +433,11 @@ export default function UserDetails() {
                     >
                       Email Address
                     </label>
+
                     <p className="mt-3 break-words font-medium text-[#67475D]">
                       {email || 'Not provided'}
                     </p>
+
                     <p className="mt-2 text-xs text-[#A8949F]">
                       Your registered email address.
                     </p>
@@ -322,6 +475,20 @@ export default function UserDetails() {
                       Cancel
                     </button>
                   </div>
+                )}
+
+                {!isEditing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessage('');
+                      setError('');
+                      setIsEditing(true);
+                    }}
+                    className="mt-6 rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#C76580]"
+                  >
+                    Edit Details
+                  </button>
                 )}
               </form>
 

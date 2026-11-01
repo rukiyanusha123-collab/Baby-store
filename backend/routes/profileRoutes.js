@@ -1,8 +1,10 @@
 const express = require('express');
 const router = express.Router();
+const streamifier = require('streamifier');
 
 const upload = require('../middlewares/uploadMiddleware');
 const authMiddleware = require('../middlewares/authMiddleware');
+const cloudinary = require('../config/cloudinary');
 const User = require('../models/User');
 
 router.post(
@@ -18,11 +20,32 @@ router.post(
         });
       }
 
-      const profileImage = `/uploads/profiles/${req.file.filename}`;
+      // Upload image to Cloudinary
+      const uploadResult = await new Promise((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream(
+          {
+            folder: 'bellaby/profiles',
+            public_id: `profile-${req.user._id}-${Date.now()}`,
+            resource_type: 'image',
+          },
+          (error, result) => {
+            if (error) {
+              reject(error);
+            } else {
+              resolve(result);
+            }
+          }
+        );
 
+        streamifier
+          .createReadStream(req.file.buffer)
+          .pipe(uploadStream);
+      });
+
+      // Save Cloudinary image URL in MongoDB
       const user = await User.findByIdAndUpdate(
         req.user._id,
-        { profileImage },
+        { profileImage: uploadResult.secure_url },
         { new: true, runValidators: true }
       ).select('-password');
 

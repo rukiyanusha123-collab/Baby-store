@@ -32,6 +32,7 @@ const addressFields = [
 
 export default function UserDetails() {
   const { user, token, updateUser } = useAuth();
+
   const currentUser = typeof user === 'object' && user ? user : {};
 
   const [formData, setFormData] = useState(() => getUserDetails(user));
@@ -55,10 +56,8 @@ export default function UserDetails() {
   const userName = formData.name.trim() || 'User';
   const email = currentUser.email || '';
 
-  // Show preview first, then thumbnail, then original image
   const profileImage =
     previewImage ||
-    currentUser.profileImageThumbnail ||
     currentUser.profileImage ||
     currentUser.profilePicture ||
     currentUser.avatar ||
@@ -129,29 +128,24 @@ export default function UserDetails() {
       const formData = new FormData();
       formData.append('profileImage', selectedImage);
 
-      const response = await axiosInstance.post('/profile/upload', formData);
+      const response = await axiosInstance.post(
+        '/profile/upload',
+        formData
+      );
 
       const updatedUser = response.data?.user;
-
       const uploadedImage =
         response.data?.profileImage ||
         updatedUser?.profileImage ||
         '';
 
-      const uploadedThumbnail =
-        response.data?.profileImageThumbnail ||
-        updatedUser?.profileImageThumbnail ||
-        '';
-
       updateUser({
         ...(updatedUser || {}),
         profileImage: uploadedImage,
-        profileImageThumbnail: uploadedThumbnail,
       });
 
       setSelectedImage(null);
       setPreviewImage('');
-
       setImageMessage(
         response.data?.message || 'Profile image updated successfully!'
       );
@@ -365,9 +359,7 @@ export default function UserDetails() {
                       disabled={imageLoading}
                       className="rounded-full bg-[#D97991] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C76580] disabled:opacity-60"
                     >
-                      {currentUser.profileImage ||
-                      currentUser.profileImageThumbnail ||
-                      previewImage
+                      {currentUser.profileImage || previewImage
                         ? 'Change Photo'
                         : 'Upload Profile Photo'}
                     </button>

@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
@@ -12,6 +13,14 @@ function Navbar() {
   const [failedImageURL, setFailedImageURL] = useState('');
 
   const dropdownRef = useRef(null);
+
+  // Check whether a valid login session exists
+  const isLoggedIn = Boolean(
+    token &&
+    token !== 'null' &&
+    token !== 'undefined' &&
+    user
+  );
 
   const userName =
     typeof user === 'string'
@@ -40,12 +49,13 @@ function Navbar() {
 
   const userEmail = typeof user === 'object' ? user?.email || '' : '';
 
+  // Fetch cart count only for logged-in users
   useEffect(() => {
     let cancelled = false;
 
     const loadCartCount = async () => {
-      if (!localStorage.getItem('token')) {
-        if (!cancelled) setCartCount(0);
+      if (!isLoggedIn) {
+        setCartCount(0);
         return;
       }
 
@@ -86,8 +96,9 @@ function Navbar() {
       cancelled = true;
       window.removeEventListener('cartUpdated', handleCartUpdate);
     };
-  }, []);
+  }, [isLoggedIn, token]);
 
+  // Close dropdown when clicking outside or pressing Escape
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -112,6 +123,7 @@ function Navbar() {
 
   const handleLogout = () => {
     setDropdownOpen(false);
+    setCartCount(0);
     logout();
     navigate('/login', { replace: true });
   };
@@ -202,7 +214,7 @@ function Navbar() {
         </Link>
 
         <div className="flex shrink-0 items-center gap-3 sm:gap-5">
-          {token ? (
+          {isLoggedIn ? (
             <div className="relative" ref={dropdownRef}>
               <button
                 type="button"

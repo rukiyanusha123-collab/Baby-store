@@ -1,3 +1,4 @@
+
 const express = require('express');
 const router = express.Router();
 const streamifier = require('streamifier');
@@ -20,7 +21,7 @@ router.post(
         });
       }
 
-      // Upload image to Cloudinary
+      // Upload original image to Cloudinary
       const uploadResult = await new Promise((resolve, reject) => {
         const uploadStream = cloudinary.uploader.upload_stream(
           {
@@ -42,10 +43,28 @@ router.post(
           .pipe(uploadStream);
       });
 
-      // Save Cloudinary image URL in MongoDB
+      // Generate thumbnail URL
+      const thumbnailUrl = cloudinary.url(uploadResult.public_id, {
+        secure: true,
+        transformation: [
+          {
+            width: 150,
+            height: 150,
+            crop: 'fill',
+            gravity: 'face',
+            quality: 'auto',
+            fetch_format: 'auto',
+          },
+        ],
+      });
+
+      // Save original and thumbnail URLs in MongoDB
       const user = await User.findByIdAndUpdate(
         req.user._id,
-        { profileImage: uploadResult.secure_url },
+        {
+          profileImage: uploadResult.secure_url,
+          profileImageThumbnail: thumbnailUrl,
+        },
         { new: true, runValidators: true }
       ).select('-password');
 
@@ -58,8 +77,9 @@ router.post(
 
       res.status(200).json({
         success: true,
-        message: 'Profile image uploaded successfully!',
+        message: 'Profile image and thumbnail uploaded successfully!',
         profileImage: user.profileImage,
+        profileImageThumbnail: user.profileImageThumbnail,
         user,
       });
     } catch (error) {

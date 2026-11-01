@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
@@ -13,6 +14,11 @@ function Navbar() {
     url: '',
     failed: false,
   });
+
+  // Remember the image visibility preference after refresh
+  const [hideProfileImage, setHideProfileImage] = useState(
+    () => localStorage.getItem('bellabyHideProfileImage') === 'true'
+  );
 
   const dropdownRef = useRef(null);
 
@@ -50,9 +56,10 @@ function Navbar() {
 
   const userEmail = typeof user === 'object' ? user?.email || '' : '';
 
-  // Show image only if the current URL has not failed
+  // Show image only if it is not hidden and has not failed
   const showProfileImage =
     profileImageURL &&
+    !hideProfileImage &&
     !(failedImage.url === profileImageURL && failedImage.failed);
 
   useEffect(() => {
@@ -132,6 +139,14 @@ function Navbar() {
       url: profileImageURL,
       failed: true,
     });
+  };
+
+  // Hide or show the profile image
+  const handleToggleProfileImage = () => {
+    const newValue = !hideProfileImage;
+
+    setHideProfileImage(newValue);
+    localStorage.setItem('bellabyHideProfileImage', String(newValue));
   };
 
   const handleLogout = () => {
@@ -282,6 +297,46 @@ function Navbar() {
                         )}
                       </Link>
                     ))}
+
+                    {profileImageURL && (
+                      <button
+                        type="button"
+                        onClick={handleToggleProfileImage}
+                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#65545D] transition hover:bg-[#FFF0F4] hover:text-[#C76580]"
+                      >
+                        <svg
+                          width="19"
+                          height="19"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          {hideProfileImage ? (
+                            <>
+                              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                              <circle cx="12" cy="12" r="3" />
+                            </>
+                          ) : (
+                            <>
+                              <path d="m3 3 18 18" />
+                              <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                              <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a15.7 15.7 0 0 1-3.1 3.8" />
+                              <path d="M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7c1.1 0 2.1-.2 3-.5" />
+                            </>
+                          )}
+                        </svg>
+
+                        <span>
+                          {hideProfileImage
+                            ? 'Show Profile Photo'
+                            : 'Hide Profile Photo'}
+                        </span>
+                      </button>
+                    )}
 
                     <div className="my-2 border-t border-[#F4E8ED]" />
 

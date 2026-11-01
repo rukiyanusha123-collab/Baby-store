@@ -6,8 +6,11 @@ import axiosInstance from '../api/axiosInstance';
 function Navbar() {
   const navigate = useNavigate();
   const { token, user, logout } = useAuth();
+
   const [cartCount, setCartCount] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [failedImageURL, setFailedImageURL] = useState('');
+
   const dropdownRef = useRef(null);
 
   const userName =
@@ -23,6 +26,17 @@ function Navbar() {
     typeof user === 'object'
       ? user?.profileImage || user?.profilePicture || user?.avatar || ''
       : '';
+
+  const apiBaseURL =
+    import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+
+  const backendURL = apiBaseURL.replace(/\/api\/?$/, '');
+
+  const profileImageURL = profileImage
+    ? profileImage.startsWith('http')
+      ? profileImage
+      : `${backendURL}${profileImage.startsWith('/') ? '' : '/'}${profileImage}`
+    : '';
 
   const userEmail = typeof user === 'object' ? user?.email || '' : '';
 
@@ -161,6 +175,22 @@ function Navbar() {
     );
   };
 
+  const renderProfileImage = (sizeClass) => {
+    if (profileImageURL && failedImageURL !== profileImageURL) {
+      return (
+        <img
+          key={profileImageURL}
+          src={profileImageURL}
+          alt="Profile"
+          className={`${sizeClass} object-cover`}
+          onError={() => setFailedImageURL(profileImageURL)}
+        />
+      );
+    }
+
+    return <span>{firstLetter}</span>;
+  };
+
   return (
     <nav className="sticky top-0 z-50 border-b border-pink-100 bg-[#FFFDF9] px-4 py-4 shadow-sm sm:px-6">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
@@ -182,18 +212,7 @@ function Navbar() {
                 title={userName || 'My Account'}
                 className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-pink-200 bg-[#FFF0F4] text-lg font-bold text-[#B85F7B] transition hover:border-[#D97991] hover:bg-pink-100 focus:outline-none focus:ring-4 focus:ring-pink-100"
               >
-                {profileImage ? (
-                  <img
-                    src={profileImage}
-                    alt="Profile"
-                    className="h-full w-full object-cover"
-                    onError={(event) => {
-                      event.currentTarget.style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  firstLetter
-                )}
+                {renderProfileImage('h-full w-full')}
               </button>
 
               {dropdownOpen && (
@@ -201,15 +220,7 @@ function Navbar() {
                   <div className="bg-gradient-to-r from-[#FFF0F4] to-[#F0FAF5] p-4">
                     <div className="flex items-center gap-3">
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-pink-200 bg-white text-lg font-bold text-[#B85F7B]">
-                        {profileImage ? (
-                          <img
-                            src={profileImage}
-                            alt="Profile"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          firstLetter
-                        )}
+                        {renderProfileImage('h-full w-full')}
                       </div>
 
                       <div className="min-w-0">
@@ -232,7 +243,6 @@ function Navbar() {
                         className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#65545D] transition hover:bg-[#FFF0F4] hover:text-[#C76580]"
                       >
                         {renderMenuIcon(item.icon)}
-
                         <span className="flex-1">{item.label}</span>
 
                         {item.badge && cartCount > 0 && (

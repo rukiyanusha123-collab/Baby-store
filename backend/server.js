@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const path = require('path');
 
 const app = express();
 
@@ -47,7 +48,8 @@ app.use(
 app.use(express.json());
 
 // Serve uploaded profile images
-app.use('/uploads', express.static('uploads'));
+const uploadPath = path.join(__dirname, 'uploads');
+app.use('/uploads', express.static(uploadPath));
 
 // Backend health check
 app.get('/', (req, res) => {

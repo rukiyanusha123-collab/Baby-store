@@ -1,3 +1,4 @@
+
 import { useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
@@ -73,6 +74,7 @@ export default function UserDetails() {
     }));
   };
 
+  // Select image and show its preview
   const handleImageSelect = (event) => {
     const file = event.target.files?.[0];
 
@@ -93,10 +95,25 @@ export default function UserDetails() {
       return;
     }
 
-    setSelectedImage(file);
-    setPreviewImage(URL.createObjectURL(file));
+    const reader = new FileReader();
+
+    reader.onloadend = () => {
+      if (reader.result) {
+        setSelectedImage(file);
+        setPreviewImage(reader.result);
+      }
+    };
+
+    reader.onerror = () => {
+      setImageError('Could not preview this image. Please try another image.');
+      setSelectedImage(null);
+      setPreviewImage('');
+    };
+
+    reader.readAsDataURL(file);
   };
 
+  // Upload selected image to Cloudinary
   const handleImageUpload = async () => {
     if (!selectedImage) {
       setImageError('Please select an image first.');
@@ -117,13 +134,14 @@ export default function UserDetails() {
       );
 
       const updatedUser = response.data?.user;
+      const uploadedImage =
+        response.data?.profileImage ||
+        updatedUser?.profileImage ||
+        '';
 
       updateUser({
         ...(updatedUser || {}),
-        profileImage:
-          response.data?.profileImage ||
-          updatedUser?.profileImage ||
-          '',
+        profileImage: uploadedImage,
       });
 
       setSelectedImage(null);
@@ -145,6 +163,7 @@ export default function UserDetails() {
     }
   };
 
+  // Cancel selected image
   const handleCancelImage = () => {
     setSelectedImage(null);
     setPreviewImage('');
@@ -156,6 +175,7 @@ export default function UserDetails() {
     }
   };
 
+  // Save personal and delivery details
   const handleSave = async (event) => {
     event.preventDefault();
     setMessage('');
@@ -330,7 +350,12 @@ export default function UserDetails() {
                   <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => {
+                        if (fileInputRef.current) {
+                          fileInputRef.current.value = '';
+                          fileInputRef.current.click();
+                        }
+                      }}
                       disabled={imageLoading}
                       className="rounded-full bg-[#D97991] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C76580] disabled:opacity-60"
                     >

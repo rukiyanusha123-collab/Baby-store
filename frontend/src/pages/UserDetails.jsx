@@ -45,6 +45,7 @@ export default function UserDetails() {
   const [imageLoading, setImageLoading] = useState(false);
   const [imageMessage, setImageMessage] = useState('');
   const [imageError, setImageError] = useState('');
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   const fileInputRef = useRef(null);
 
@@ -55,7 +56,6 @@ export default function UserDetails() {
   const userName = formData.name.trim() || 'User';
   const email = currentUser.email || '';
 
-  // Show preview first, then thumbnail, then original image
   const profileImage =
     previewImage ||
     currentUser.profileImageThumbnail ||
@@ -75,7 +75,7 @@ export default function UserDetails() {
     }));
   };
 
-  // Select image and show its preview
+  // Select image and show preview
   const handleImageSelect = (event) => {
     const file = event.target.files?.[0];
 
@@ -102,6 +102,7 @@ export default function UserDetails() {
       if (reader.result) {
         setSelectedImage(file);
         setPreviewImage(reader.result);
+        setImageLoadFailed(false);
       }
     };
 
@@ -126,10 +127,10 @@ export default function UserDetails() {
     setImageError('');
 
     try {
-      const formData = new FormData();
-      formData.append('profileImage', selectedImage);
+      const uploadData = new FormData();
+      uploadData.append('profileImage', selectedImage);
 
-      const response = await axiosInstance.post('/profile/upload', formData);
+      const response = await axiosInstance.post('/profile/upload', uploadData);
 
       const updatedUser = response.data?.user;
 
@@ -144,6 +145,7 @@ export default function UserDetails() {
         '';
 
       updateUser({
+        ...currentUser,
         ...(updatedUser || {}),
         profileImage: uploadedImage,
         profileImageThumbnail: uploadedThumbnail,
@@ -151,6 +153,7 @@ export default function UserDetails() {
 
       setSelectedImage(null);
       setPreviewImage('');
+      setImageLoadFailed(false);
 
       setImageMessage(
         response.data?.message || 'Profile image updated successfully!'
@@ -175,6 +178,7 @@ export default function UserDetails() {
     setPreviewImage('');
     setImageMessage('');
     setImageError('');
+    setImageLoadFailed(false);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -211,7 +215,9 @@ export default function UserDetails() {
       formData.district.trim(),
       formData.state.trim(),
       formData.pincode.trim(),
-    ].filter(Boolean).join(', ');
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     try {
       const response = await axiosInstance.patch('/users/me', {
@@ -250,7 +256,7 @@ export default function UserDetails() {
     } catch (saveError) {
       setError(
         saveError.response?.data?.message ||
-          'Could not save your details. Please check the backend update API.'
+          'Could not save your details. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -267,7 +273,7 @@ export default function UserDetails() {
   const renderField = (name, label, placeholder, type = 'text') => (
     <div
       key={name}
-      className="rounded-2xl border border-[#F3E5EA] bg-[#FFFBFC] p-5"
+      className="rounded-2xl border border-[#F3E5EA] bg-[#FFFBFC] p-5 transition duration-200 hover:border-[#E8C6D2] hover:shadow-sm"
     >
       <label
         htmlFor={name}
@@ -287,7 +293,7 @@ export default function UserDetails() {
           maxLength={name === 'pincode' ? 6 : undefined}
           inputMode={name === 'phone' || name === 'pincode' ? 'numeric' : undefined}
           pattern={name === 'pincode' ? '[0-9]{6}' : undefined}
-          className="mt-3 w-full rounded-xl border border-[#E8C6D2] bg-white px-4 py-3 text-sm text-[#67475D] outline-none focus:border-[#D97991] focus:ring-2 focus:ring-[#FCE8EF]"
+          className="mt-3 w-full rounded-xl border border-[#E8C6D2] bg-white px-4 py-3 text-sm text-[#67475D] outline-none transition focus:border-[#D97991] focus:ring-2 focus:ring-[#FCE8EF]"
           placeholder={placeholder}
         />
       ) : (
@@ -302,17 +308,17 @@ export default function UserDetails() {
     <>
       <Navbar />
 
-      <main className="min-h-screen bg-[#FFF9F7] px-4 py-10 sm:px-6">
+      <main className="min-h-screen bg-gradient-to-b from-[#FFF9F7] to-[#FFFDFB] px-4 py-8 sm:px-6 sm:py-12">
         <div className="mx-auto max-w-4xl">
           <Link
             to="/"
-            className="text-sm font-medium text-[#BD718A] transition hover:text-[#9D536F]"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#BD718A] transition hover:gap-3 hover:text-[#9D536F]"
           >
-            ← Back to Home
+            <span>←</span> Back to Home
           </Link>
 
           <section className="mt-6 overflow-hidden rounded-3xl border border-[#F3DFE6] bg-white shadow-[0_12px_40px_rgba(150,100,120,0.08)]">
-            <div className="bg-gradient-to-r from-[#FFEAF0] via-[#FFF4EF] to-[#EAF8F1] px-6 py-8 sm:px-10">
+            <div className="bg-gradient-to-r from-[#FFEAF0] via-[#FFF4EF] to-[#EAF8F1] px-6 py-9 sm:px-10">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#BD718A]">
                 Your account
               </p>
@@ -321,31 +327,33 @@ export default function UserDetails() {
                 User Details
               </h1>
 
-              <p className="mt-3 text-sm text-[#8F7885]">
-                View and manage your personal and delivery information.
+              <p className="mt-3 max-w-xl text-sm leading-6 text-[#8F7885]">
+                Manage your personal information and keep your delivery details up to date.
               </p>
             </div>
 
-            <div className="p-6 sm:p-10">
-              <div className="flex flex-col items-center gap-5 border-b border-[#F4E8ED] pb-8 sm:flex-row">
-                <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-[#FCE8EF] bg-[#FFF0F4] text-4xl font-bold text-[#B85F7B] shadow-sm">
-                  {profileImage ? (
+            <div className="p-5 sm:p-10">
+              {/* Profile section */}
+              <div className="flex flex-col items-center gap-6 border-b border-[#F4E8ED] pb-8 sm:flex-row sm:items-center">
+                <div className="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-full border-4 border-[#FCE8EF] bg-[#FFF0F4] text-4xl font-bold text-[#B85F7B] shadow-md">
+                  {profileImage && !imageLoadFailed ? (
                     <img
                       src={profileImage}
                       alt="Your profile"
                       className="h-full w-full object-cover"
+                      onError={() => setImageLoadFailed(true)}
                     />
                   ) : (
                     firstLetter
                   )}
                 </div>
 
-                <div className="text-center sm:text-left">
-                  <h2 className="text-2xl font-semibold text-[#67475D]">
+                <div className="min-w-0 flex-1 text-center sm:text-left">
+                  <h2 className="break-words text-2xl font-semibold text-[#67475D]">
                     {userName}
                   </h2>
 
-                  <p className="mt-1 text-sm text-[#9B8794]">
+                  <p className="mt-1 break-words text-sm text-[#9B8794]">
                     {email || 'Email address not available'}
                   </p>
 
@@ -363,7 +371,7 @@ export default function UserDetails() {
                         }
                       }}
                       disabled={imageLoading}
-                      className="rounded-full bg-[#D97991] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#C76580] disabled:opacity-60"
+                      className="rounded-full bg-[#D97991] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-[#C76580] hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {currentUser.profileImage ||
                       currentUser.profileImageThumbnail ||
@@ -378,8 +386,11 @@ export default function UserDetails() {
                           type="button"
                           onClick={handleImageUpload}
                           disabled={imageLoading}
-                          className="rounded-full bg-[#83B9A0] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#6DA68B] disabled:opacity-60"
+                          className="inline-flex items-center gap-2 rounded-full bg-[#83B9A0] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#6DA68B] disabled:cursor-not-allowed disabled:opacity-60"
                         >
+                          {imageLoading && (
+                            <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                          )}
                           {imageLoading ? 'Uploading...' : 'Save Photo'}
                         </button>
 
@@ -387,7 +398,7 @@ export default function UserDetails() {
                           type="button"
                           onClick={handleCancelImage}
                           disabled={imageLoading}
-                          className="rounded-full border border-[#E8C6D2] px-5 py-2.5 text-sm font-semibold text-[#B85F7B] transition hover:bg-[#FFF0F4] disabled:opacity-60"
+                          className="rounded-full border border-[#E8C6D2] px-5 py-2.5 text-sm font-semibold text-[#B85F7B] transition hover:bg-[#FFF0F4] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Cancel
                         </button>
@@ -409,52 +420,69 @@ export default function UserDetails() {
                 </div>
               </div>
 
+              {/* Image upload feedback */}
               {imageLoading && (
-                <p className="mt-6 rounded-xl border border-[#E8D9EF] bg-[#FAF5FC] p-4 text-sm text-[#80618A]">
+                <div
+                  role="status"
+                  className="mt-6 flex items-center gap-3 rounded-xl border border-[#E8D9EF] bg-[#FAF5FC] p-4 text-sm text-[#80618A]"
+                >
+                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-[#D8C4E0] border-t-[#80618A]" />
                   Uploading your profile photo. Please wait...
-                </p>
+                </div>
               )}
 
               {imageMessage && (
-                <p
+                <div
                   role="status"
-                  className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+                  className="mt-6 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
                 >
-                  {imageMessage}
-                </p>
+                  <span className="font-bold">✓</span>
+                  <span>{imageMessage}</span>
+                </div>
               )}
 
               {imageError && (
-                <p
+                <div
                   role="alert"
-                  className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+                  className="mt-6 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
                 >
-                  {imageError}
-                </p>
+                  <span className="font-bold">!</span>
+                  <span>{imageError}</span>
+                </div>
               )}
 
               {message && (
-                <p
+                <div
                   role="status"
-                  className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
+                  className="mt-6 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700"
                 >
-                  {message}
-                </p>
+                  <span className="font-bold">✓</span>
+                  <span>{message}</span>
+                </div>
               )}
 
               {error && (
-                <p
+                <div
                   role="alert"
-                  className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
+                  className="mt-6 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600"
                 >
-                  {error}
-                </p>
+                  <span className="font-bold">!</span>
+                  <span>{error}</span>
+                </div>
               )}
 
+              {/* Personal information form */}
               <form onSubmit={handleSave} className="mt-8">
-                <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-[#BD718A]">
-                  Personal Information
-                </h3>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold uppercase tracking-wider text-[#BD718A]">
+                    Personal Information
+                  </h3>
+                  {!isEditing && (
+                    <span className="rounded-full bg-[#F0FAF5] px-3 py-1 text-xs font-medium text-[#6DA68B]">
+                      Account information
+                    </span>
+                  )}
+                </div>
 
                 <div className="grid gap-5 sm:grid-cols-2">
                   {renderField('name', 'Full Name', 'Enter your full name')}
@@ -479,7 +507,7 @@ export default function UserDetails() {
                   {renderField('phone', 'Phone Number', 'Enter your 10-digit phone number', 'tel')}
                 </div>
 
-                <h3 className="mb-4 mt-8 text-sm font-semibold uppercase tracking-wider text-[#BD718A]">
+                <h3 className="mb-4 mt-9 text-sm font-semibold uppercase tracking-wider text-[#BD718A]">
                   Delivery Address
                 </h3>
 
@@ -490,12 +518,15 @@ export default function UserDetails() {
                 </div>
 
                 {isEditing && (
-                  <div className="mt-6 flex flex-wrap gap-3">
+                  <div className="mt-7 flex flex-wrap gap-3">
                     <button
                       type="submit"
                       disabled={loading}
-                      className="rounded-full bg-[#D97991] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#C76580] disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded-full bg-[#D97991] px-7 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#C76580] disabled:cursor-not-allowed disabled:opacity-60"
                     >
+                      {loading && (
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                      )}
                       {loading ? 'Saving...' : 'Save Changes'}
                     </button>
 
@@ -503,7 +534,7 @@ export default function UserDetails() {
                       type="button"
                       disabled={loading}
                       onClick={handleCancel}
-                      className="rounded-full border border-[#E8C6D2] bg-white px-7 py-3 text-sm font-semibold text-[#B85F7B] transition hover:bg-[#FFF0F4] disabled:opacity-60"
+                      className="rounded-full border border-[#E8C6D2] bg-white px-7 py-3 text-sm font-semibold text-[#B85F7B] transition hover:bg-[#FFF0F4] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       Cancel
                     </button>
@@ -518,14 +549,15 @@ export default function UserDetails() {
                       setError('');
                       setIsEditing(true);
                     }}
-                    className="mt-6 rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#C76580]"
+                    className="mt-7 rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-[#C76580] hover:shadow-md"
                   >
                     Edit Details
                   </button>
                 )}
               </form>
 
-              <div className="mt-8 flex flex-wrap gap-3 border-t border-[#F4E8ED] pt-6">
+              {/* Quick links */}
+              <div className="mt-9 flex flex-wrap gap-3 border-t border-[#F4E8ED] pt-7">
                 <Link
                   to="/my-orders"
                   className="rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#C76580]"

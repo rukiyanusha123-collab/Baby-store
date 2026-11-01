@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
@@ -10,7 +9,10 @@ function Navbar() {
 
   const [cartCount, setCartCount] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [failedImageURL, setFailedImageURL] = useState('');
+  const [failedImage, setFailedImage] = useState({
+    url: '',
+    failed: false,
+  });
 
   const dropdownRef = useRef(null);
 
@@ -25,13 +27,18 @@ function Navbar() {
     ? userName.trim().charAt(0).toUpperCase()
     : '?';
 
+  // Use thumbnail first, then original image
   const profileImage =
-    typeof user === 'object'
-      ? user?.profileImage || user?.profilePicture || user?.avatar || ''
+    typeof user === 'object' && user !== null
+      ? user?.profileImageThumbnail ||
+        user?.profileImage ||
+        user?.profilePicture ||
+        user?.avatar ||
+        ''
       : '';
 
   const apiBaseURL =
-    import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+    import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
   const backendURL = apiBaseURL.replace(/\/api\/?$/, '');
 
@@ -42,6 +49,11 @@ function Navbar() {
     : '';
 
   const userEmail = typeof user === 'object' ? user?.email || '' : '';
+
+  // Show image only if the current URL has not failed
+  const showProfileImage =
+    profileImageURL &&
+    !(failedImage.url === profileImageURL && failedImage.failed);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +84,9 @@ function Navbar() {
             )
           : 0;
 
-        if (!cancelled) setCartCount(count);
+        if (!cancelled) {
+          setCartCount(count);
+        }
       } catch (error) {
         console.error('Failed to fetch cart count:', error);
       }
@@ -112,6 +126,13 @@ function Navbar() {
       document.removeEventListener('keydown', handleEscape);
     };
   }, []);
+
+  const handleImageError = () => {
+    setFailedImage({
+      url: profileImageURL,
+      failed: true,
+    });
+  };
 
   const handleLogout = () => {
     setDropdownOpen(false);
@@ -180,19 +201,24 @@ function Navbar() {
   };
 
   const renderProfileImage = (sizeClass) => {
-    if (profileImageURL && failedImageURL !== profileImageURL) {
+    if (showProfileImage) {
       return (
         <img
           key={profileImageURL}
           src={profileImageURL}
           alt="Profile"
+          loading="lazy"
           className={`${sizeClass} object-cover`}
-          onError={() => setFailedImageURL(profileImageURL)}
+          onError={handleImageError}
         />
       );
     }
 
-    return <span>{firstLetter}</span>;
+    return (
+      <span className="flex h-full w-full items-center justify-center">
+        {firstLetter}
+      </span>
+    );
   };
 
   return (

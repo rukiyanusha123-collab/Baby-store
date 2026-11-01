@@ -1,19 +1,30 @@
+
 import { useState } from 'react';
 import { AuthContext } from './AuthContext.js';
 import axiosInstance from '../api/axiosInstance';
 
+const getSavedUser = () => {
+  try {
+    const savedUser = JSON.parse(localStorage.getItem('user'));
+    return savedUser && typeof savedUser === 'object' ? savedUser : null;
+  } catch {
+    return null;
+  }
+};
+
 export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => {
-    return localStorage.getItem('token');
-  });
+    const savedToken = localStorage.getItem('token');
 
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('user')) || null;
-    } catch {
+    if (!savedToken || savedToken === 'null' || savedToken === 'undefined') {
+      localStorage.removeItem('token');
       return null;
     }
+
+    return savedToken;
   });
+
+  const [user, setUser] = useState(() => getSavedUser());
 
   const register = async (name, email, password) => {
     const response = await axiosInstance.post('/auth/register', {
@@ -34,17 +45,15 @@ export const AuthProvider = ({ children }) => {
     const receivedToken = response.data.token;
     const receivedUser = response.data.user;
 
-    if (!receivedToken) {
-      throw new Error('Login response not got token.');
+    if (!receivedToken || !receivedUser) {
+      throw new Error('Login response is incomplete.');
     }
 
     localStorage.setItem('token', receivedToken);
-    setToken(receivedToken);
+    localStorage.setItem('user', JSON.stringify(receivedUser));
 
-    if (receivedUser) {
-      localStorage.setItem('user', JSON.stringify(receivedUser));
-      setUser(receivedUser);
-    }
+    setToken(receivedToken);
+    setUser(receivedUser);
 
     return response.data;
   };
@@ -52,14 +61,17 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+
     setToken(null);
     setUser(null);
   };
 
+  const isAuthenticated = Boolean(token && user);
+
   const value = {
     token,
     user,
-    isAuthenticated: Boolean(token),
+    isAuthenticated,
     register,
     login,
     logout,

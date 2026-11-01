@@ -6,7 +6,7 @@ import axiosInstance from '../api/axiosInstance';
 
 function Navbar() {
   const navigate = useNavigate();
-  const { token, user, logout } = useAuth();
+  const { token, user, isAuthenticated, logout } = useAuth();
 
   const [cartCount, setCartCount] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -14,13 +14,7 @@ function Navbar() {
 
   const dropdownRef = useRef(null);
 
-  // Check whether a valid login session exists
-  const isLoggedIn = Boolean(
-    token &&
-    token !== 'null' &&
-    token !== 'undefined' &&
-    user
-  );
+  const isLoggedIn = Boolean(isAuthenticated && token && user);
 
   const userName =
     typeof user === 'string'
@@ -49,7 +43,6 @@ function Navbar() {
 
   const userEmail = typeof user === 'object' ? user?.email || '' : '';
 
-  // Fetch cart count only for logged-in users
   useEffect(() => {
     let cancelled = false;
 
@@ -98,7 +91,6 @@ function Navbar() {
     };
   }, [isLoggedIn, token]);
 
-  // Close dropdown when clicking outside or pressing Escape
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {

@@ -16,14 +16,57 @@ function Wishlist() {
       try {
         const response = await axiosInstance.get('/wishlist');
 
+        const wishlist = response.data?.wishlist;
+        const wishlistProducts = wishlist?.products || [];
+
+        const productDetails = await Promise.all(
+          wishlistProducts.map(async (item) => {
+            // Product is already populated as an object.
+            if (item && typeof item === 'object') {
+              return item;
+            }
+
+            // Product is only an ID, so fetch its details.
+            if (typeof item === 'string') {
+              try {
+                const productResponse = await axiosInstance.get(
+                  `/products/${item}`
+                );
+
+                return (
+                  productResponse.data?.product ||
+                  productResponse.data?.data ||
+                  productResponse.data
+                );
+              } catch (err) {
+                console.error(
+                  `Failed to fetch wishlist product ${item}:`,
+                  err
+                );
+                return null;
+              }
+            }
+
+            return null;
+          })
+        );
+
         if (active) {
-          setProducts(response.data.wishlist.products || []);
+          setProducts(
+            productDetails.filter(
+              (product) => product && (product._id || product.id)
+            )
+          );
+          setError('');
         }
       } catch (err) {
         console.error('Fetch wishlist error:', err);
 
         if (active) {
-          setError('Unable to load your wishlist.');
+          setError(
+            err.response?.data?.message ||
+              'Unable to load your wishlist.'
+          );
         }
       } finally {
         if (active) {
@@ -44,8 +87,12 @@ function Wishlist() {
       await axiosInstance.delete(`/wishlist/${productId}`);
 
       setProducts((previous) =>
-        previous.filter((product) => product._id !== productId)
+        previous.filter(
+          (product) => (product._id || product.id) !== productId
+        )
       );
+
+      window.dispatchEvent(new Event('wishlistUpdated'));
     } catch (err) {
       console.error('Remove wishlist error:', err);
 
@@ -75,9 +122,9 @@ function Wishlist() {
               Loading wishlist...
             </p>
           ) : error ? (
-            <p className="py-10 text-center text-red-500">
-              {error}
-            </p>
+            <div className="py-10 text-center">
+              <p className="text-red-500">{error}</p>
+            </div>
           ) : products.length === 0 ? (
             <div className="rounded-2xl bg-white p-10 text-center shadow-sm">
               <p className="mb-4 text-lg text-[#8B747B]">
@@ -95,26 +142,40 @@ function Wishlist() {
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {products.map((product) => (
                 <div
-                  key={product._id}
+                  key={product._id || product.id}
                   className="overflow-hidden rounded-2xl bg-white shadow-sm transition hover:shadow-md"
                 >
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className="h-56 w-full object-cover"
-                  />
+                  <Link
+                    to={`/product/${product._id || product.id}`}
+                    state={{ product }}
+                  >
+                    <div className="flex h-56 items-center justify-center bg-[#FFF1F2]">
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={product.name || 'Baby product'}
+                          className="h-56 w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-5xl">♡</span>
+                      )}
+                    </div>
+                  </Link>
 
                   <div className="p-4">
                     <h2 className="mb-2 font-semibold text-[#49343A]">
-                      {product.name}
+                      {product.name || 'Baby Product'}
                     </h2>
 
                     <p className="mb-4 font-bold text-[#C66F89]">
-                      ${product.price}
+                      ${Number(product.price || 0).toFixed(2)}
                     </p>
 
                     <button
-                      onClick={() => handleRemove(product._id)}
+                      type="button"
+                      onClick={() =>
+                        handleRemove(product._id || product.id)
+                      }
                       className="w-full rounded-full border border-pink-200 px-4 py-2 text-sm text-[#C66F89] transition hover:bg-pink-50"
                     >
                       Remove ♡

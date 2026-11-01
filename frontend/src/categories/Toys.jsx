@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { useAuth } from '../context/useAuth.js';
 import axiosInstance from '../api/axiosInstance';
 
 function getProductsFromResponse(response) {
@@ -35,6 +36,9 @@ function isToyProduct(product) {
 }
 
 function Toys() {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -200,6 +204,17 @@ function Toys() {
     setVisibleCount(8);
   };
 
+  const checkLogin = () => {
+    const token = localStorage.getItem('token');
+
+    if (!token || !isAuthenticated) {
+      navigate('/register', { replace: true });
+      return false;
+    }
+
+    return true;
+  };
+
   const handleAddToCart = async (event, product) => {
     event.preventDefault();
     event.stopPropagation();
@@ -221,33 +236,42 @@ function Toys() {
     }
   };
 
-  const handleAddToWishlist = (event, product) => {
+  // Add product to wishlist using the backend API.
+  const handleAddToWishlist = async (event, product) => {
     event.preventDefault();
     event.stopPropagation();
 
+    if (!checkLogin()) return;
+
+    const productId = product?._id || product?.id;
+
+    if (!productId) {
+      showToast('Product ID is missing. Cannot add to wishlist.', 'error');
+      return;
+    }
+
     try {
-      const wishlist = JSON.parse(
-        localStorage.getItem('wishlist') || '[]'
-      );
+      const response = await axiosInstance.post('/wishlist', {
+        productId,
+      });
 
-      const alreadyAdded = wishlist.some(
-        (item) => item._id === product._id
-      );
-
-      if (alreadyAdded) {
-        showToast('This product is already in your wishlist!', 'error');
-        return;
-      }
-
-      localStorage.setItem(
-        'wishlist',
-        JSON.stringify([...wishlist, product])
+      showToast(
+        response?.data?.message ||
+          `${product.name} added to wishlist successfully!`
       );
 
       window.dispatchEvent(new Event('wishlistUpdated'));
-      showToast(`${product.name} added to wishlist!`);
-    } catch {
-      showToast('Could not update wishlist. Please try again.', 'error');
+    } catch (error) {
+      console.error(
+        'Add to wishlist error:',
+        error?.response?.data || error
+      );
+
+      showToast(
+        error.response?.data?.message ||
+          'Failed to add product to wishlist. Please try again.',
+        'error'
+      );
     }
   };
 

@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
@@ -241,7 +240,7 @@ function Navbar() {
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
         <Link
           to="/"
-          className="shrink-0 text-2xl font-bold tracking-tight text-[#D97991] sm:text-3xl"
+          className="shrink-0 text-2xl font-bold tracking-tight text-[#96516F] sm:text-3xl"
         >
           Bellaby<span className="text-[#91C9B7]">.</span>
         </Link>
@@ -255,7 +254,7 @@ function Navbar() {
                 aria-label="Open profile menu"
                 aria-expanded={dropdownOpen}
                 title={userName || 'My Account'}
-                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-pink-200 bg-[#FFF0F4] text-lg font-bold text-[#B85F7B] transition hover:border-[#D97991] hover:bg-pink-100 focus:outline-none focus:ring-4 focus:ring-pink-100"
+                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-pink-200 bg-[#FFF0F4] text-lg font-bold text-[#85445F] transition hover:border-[#D97991] hover:bg-pink-100 focus:outline-none focus:ring-4 focus:ring-pink-100"
               >
                 {renderProfileImage('h-full w-full')}
               </button>
@@ -264,7 +263,7 @@ function Navbar() {
                 <div className="absolute right-0 top-[calc(100%+12px)] z-[60] w-64 overflow-hidden rounded-2xl border border-[#F2DDE5] bg-white shadow-[0_14px_40px_rgba(120,75,95,0.18)] sm:w-72">
                   <div className="bg-gradient-to-r from-[#FFF0F4] to-[#F0FAF5] p-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-pink-200 bg-white text-lg font-bold text-[#B85F7B]">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-pink-200 bg-white text-lg font-bold text-[#85445F]">
                         {renderProfileImage('h-full w-full')}
                       </div>
 
@@ -272,7 +271,7 @@ function Navbar() {
                         <p className="truncate font-semibold text-[#67475D]">
                           {userName || 'Welcome'}
                         </p>
-                        <p className="truncate text-sm text-[#9B8794]">
+                        <p className="truncate text-sm text-[#705B64]">
                           {userEmail || 'Your Bellaby account'}
                         </p>
                       </div>
@@ -285,7 +284,7 @@ function Navbar() {
                         key={item.path}
                         to={item.path}
                         onClick={() => setDropdownOpen(false)}
-                        className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#65545D] transition hover:bg-[#FFF0F4] hover:text-[#C76580]"
+                        className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#55434D] transition hover:bg-[#FFF0F4] hover:text-[#96516F]"
                       >
                         {renderMenuIcon(item.icon)}
                         <span className="flex-1">{item.label}</span>
@@ -302,7 +301,7 @@ function Navbar() {
                       <button
                         type="button"
                         onClick={handleToggleProfileImage}
-                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#65545D] transition hover:bg-[#FFF0F4] hover:text-[#C76580]"
+                        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#55434D] transition hover:bg-[#FFF0F4] hover:text-[#96516F]"
                       >
                         <svg
                           width="19"
@@ -343,7 +342,7 @@ function Navbar() {
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#C76580] transition hover:bg-[#FFF0F4]"
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-[#96516F] transition hover:bg-[#FFF0F4]"
                     >
                       <svg
                         width="19"
@@ -369,7 +368,7 @@ function Navbar() {
           ) : (
             <Link
               to="/login"
-              className="rounded-full border border-pink-200 px-4 py-2 text-sm font-medium text-[#9C6478] transition hover:bg-pink-50"
+              className="rounded-full border border-pink-200 px-4 py-2 text-sm font-medium text-[#805064] transition hover:bg-pink-50"
             >
               Login
             </Link>

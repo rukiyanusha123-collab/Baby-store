@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import toast, { Toaster } from 'react-hot-toast';
@@ -36,6 +37,9 @@ function Checkout() {
   const [address, setAddress] = useState(initialAddress);
   const [loadingAddress, setLoadingAddress] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [showDemoPayment, setShowDemoPayment] = useState(false);
+  const [pendingShippingAddress, setPendingShippingAddress] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -88,6 +92,34 @@ function Checkout() {
     }));
   };
 
+  const placeOrder = async (shippingAddress) => {
+    setPlacingOrder(true);
+
+    try {
+      await axiosInstance.post('/orders', {
+        shippingAddress,
+        buyNow: {
+          productId,
+          quantity,
+        },
+      });
+
+      toast.success('Order placed successfully! 💗');
+
+      navigate('/my-orders', {
+        replace: true,
+        state: { orderPlaced: true },
+      });
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message ||
+          'Unable to place your order. Please try again.'
+      );
+    } finally {
+      setPlacingOrder(false);
+    }
+  };
+
   const handlePlaceOrder = async (event) => {
     event.preventDefault();
 
@@ -138,31 +170,18 @@ function Checkout() {
       pincode,
     ].join(', ');
 
-    setPlacingOrder(true);
-
-    try {
-      await axiosInstance.post('/orders', {
-        shippingAddress,
-        buyNow: {
-          productId,
-          quantity,
-        },
-      });
-
-      toast.success('Order placed successfully! 💗');
-
-      navigate('/my-orders', {
-        replace: true,
-        state: { orderPlaced: true },
-      });
-    } catch (error) {
-      toast.error(
-        error.response?.data?.message ||
-          'Unable to place your order. Please try again.'
-      );
-    } finally {
-      setPlacingOrder(false);
+    if (paymentMethod === 'online') {
+      setPendingShippingAddress(shippingAddress);
+      setShowDemoPayment(true);
+      return;
     }
+
+    await placeOrder(shippingAddress);
+  };
+
+  const handleDemoPayment = async () => {
+    setShowDemoPayment(false);
+    await placeOrder(pendingShippingAddress);
   };
 
   const fields = [
@@ -305,12 +324,48 @@ function Checkout() {
                 </span>
               </div>
 
+              <div className="mt-6">
+                <h3 className="mb-3 font-bold">Payment Method</h3>
+
+                <label className="mb-3 flex cursor-pointer items-center gap-3 rounded-xl border border-[#efd9df] p-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="cod"
+                    checked={paymentMethod === 'cod'}
+                    onChange={() => setPaymentMethod('cod')}
+                    className="accent-[#b96d87]"
+                  />
+                  <span className="text-sm font-semibold">
+                    Cash on Delivery
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#efd9df] p-3">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value="online"
+                    checked={paymentMethod === 'online'}
+                    onChange={() => setPaymentMethod('online')}
+                    className="accent-[#b96d87]"
+                  />
+                  <span className="text-sm font-semibold">
+                    Online Payment (Demo)
+                  </span>
+                </label>
+              </div>
+
               <button
                 type="submit"
                 disabled={placingOrder || loadingAddress}
                 className="mt-7 w-full rounded-xl bg-[#b96d87] px-5 py-3.5 font-semibold text-white transition hover:bg-[#a85c76] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {placingOrder ? 'Placing Order...' : 'Place Order'}
+                {placingOrder
+                  ? 'Placing Order...'
+                  : paymentMethod === 'online'
+                    ? 'Continue to Payment'
+                    : 'Place Order'}
               </button>
 
               <button
@@ -329,6 +384,46 @@ function Checkout() {
           </form>
         )}
       </main>
+
+      {showDemoPayment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center shadow-xl">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#fff0f4] text-3xl">
+              💳
+            </div>
+
+            <h2 className="mt-5 text-2xl font-bold">Demo Payment</h2>
+            <p className="mt-2 text-sm text-[#927780]">
+              This is a simulated payment for your Bellaby order. No real money will be charged.
+            </p>
+
+            <div className="my-6 rounded-2xl bg-[#fff8f8] p-4">
+              <p className="text-sm text-[#927780]">Amount to pay</p>
+              <p className="mt-1 text-2xl font-bold text-[#b96d87]">
+                {money(Number(product?.price || 0) * quantity)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDemoPayment}
+              disabled={placingOrder}
+              className="w-full rounded-xl bg-[#b96d87] px-5 py-3.5 font-semibold text-white transition hover:bg-[#a85c76] disabled:opacity-60"
+            >
+              {placingOrder ? 'Processing...' : 'Pay Now'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDemoPayment(false)}
+              disabled={placingOrder}
+              className="mt-3 w-full rounded-xl border border-[#e9cbd4] px-5 py-3 font-semibold text-[#a85c76] hover:bg-[#fff5f7]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       <Footer />
     </div>

@@ -48,20 +48,22 @@ The application also includes an admin dashboard for managing products, users, a
 ## Project Structure
 
 ```text
-frontend/
-├── public/
-├── src/
-│   ├── admin/
-│   ├── api/
-│   ├── assets/
-│   ├── categories/
-│   ├── components/
-│   ├── context/
-│   ├── pages/
-│   └── ...
-├── .env
-├── package.json
-└── README.md
+Baby-store/
+├── backend/
+└── frontend/
+    ├── public/
+    ├── src/
+    │   ├── admin/
+    │   ├── api/
+    │   ├── assets/
+    │   ├── categories/
+    │   ├── components/
+    │   ├── context/
+    │   ├── pages/
+    │   └── ...
+    ├── .env
+    ├── package.json
+    └── README.md
 ```
 
 ## Installation and Setup
@@ -69,13 +71,13 @@ frontend/
 ### 1. Clone the Repository
 
 ```bash
-git clone YOUR_FRONTEND_GITHUB_URL
+git clone https://github.com/rukiyanusha123-collab/Baby-store.git
 ```
 
-### 2. Navigate to Frontend
+### 2. Navigate to the Frontend Folder
 
 ```bash
-cd frontend
+cd Baby-store/frontend
 ```
 
 ### 3. Install Dependencies
@@ -100,15 +102,18 @@ The application will run at the local URL displayed in your terminal, usually:
 
 ## Live Application
 
-Frontend: YOUR_FRONTEND_LIVE_URL
+**Frontend:** To be added after confirming the deployed frontend URL.
 
-Backend API: https://baby-store-5oel.onrender.com/api
+**Backend:** https://baby-store-5oel.onrender.com
 
-## GitHub Repositories
+**Backend API:** https://baby-store-5oel.onrender.com/api
 
-Frontend: YOUR_FRONTEND_GITHUB_URL
+## GitHub Repository
 
-Backend: YOUR_BACKEND_GITHUB_URL
+**Project Repository:**  
+https://github.com/rukiyanusha123-collab/Baby-store
+
+The repository contains both the frontend and backend folders.
 
 ## Developer
 

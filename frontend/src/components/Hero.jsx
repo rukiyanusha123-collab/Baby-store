@@ -1,4 +1,3 @@
-
 function Hero() {
   return (
     <section className="relative isolate flex min-h-[340px] w-full items-center overflow-hidden rounded-[15px] bg-gradient-to-br from-[#FFF8F0] via-[#F5F5EB] to-[#E5F3E9] px-6 py-8 sm:min-h-[380px] sm:px-10 lg:min-h-[420px] lg:px-14">
@@ -43,7 +42,7 @@ function Hero() {
       <div className="relative z-10 mx-auto w-full max-w-7xl py-4 sm:py-6 lg:py-10">
         <div className="max-w-xl lg:w-[52%]">
 
-          <p className="mb-4 inline-block rounded-full border border-white/70 bg-white/70 px-4 py-2 text-sm font-medium text-[#C66F89] backdrop-blur-sm">
+          <p className="mb-4 inline-block rounded-full border border-white/70 bg-white/70 px-4 py-2 text-sm font-medium text-[#8F536B] backdrop-blur-sm">
             Little things, lots of love
           </p>
 
@@ -56,11 +55,10 @@ function Hero() {
             everyday essentials made with love for your little ones.
           </p>
 
-          <div className='mt-5 inline-flex items-center rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-white shadow-md transition duration-300 hover:bg-[#C76580] hover:shadow-lg'>
-                Shop Collection
+          <div className='mt-5 inline-flex items-center rounded-full bg-[#D97991] px-6 py-3 text-sm font-semibold text-[#3D2630] shadow-md transition duration-300 hover:bg-[#C76580] hover:shadow-lg'>
+            Shop Collection
             <span className="ml-2">→</span>
           </div>
-
 
         </div>
       </div>

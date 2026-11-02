@@ -23,6 +23,7 @@ const allowedOrigins = [
   'http://localhost:5175',
   'http://localhost:5176',
   'http://localhost:5177',
+  'http://localhost:4173',
   'https://baby-store-beryl.vercel.app',
   'https://baby-store-guevjonql-rukiyanusha123-8186s-projects.vercel.app',
 ];

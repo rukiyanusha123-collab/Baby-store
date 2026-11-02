@@ -1,16 +1,115 @@
-# React + Vite
+# Bellaby – Baby Essentials E-commerce
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## About the Project
 
-Currently, two official plugins are available:
+Bellaby is a MERN stack e-commerce application developed for shopping baby essentials. It provides a simple and user-friendly platform where customers can explore baby products, manage their cart and wishlist, place orders, and track their purchases.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The application also includes an admin dashboard for managing products, users, and orders.
 
-## React Compiler
+## Technologies Used
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Frontend
+- React.js
+- Vite
+- JavaScript
+- Tailwind CSS
+- React Router DOM
+- Axios
 
-## Expanding the ESLint configuration
+### Backend
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+- JWT Authentication
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Features
+
+### User Features
+- User registration and login
+- Browse baby products by category
+- Search and filter products
+- Sort products by price and name
+- View product details
+- Add products to cart
+- Update cart quantities
+- Remove cart items
+- Add and remove wishlist products
+- Checkout and place orders
+- View order history
+
+### Admin Features
+- Admin dashboard
+- Manage products
+- View registered users
+- Manage customer orders
+- View dashboard analytics
+
+## Project Structure
+
+```text
+frontend/
+├── public/
+├── src/
+│   ├── admin/
+│   ├── api/
+│   ├── assets/
+│   ├── categories/
+│   ├── components/
+│   ├── context/
+│   ├── pages/
+│   └── ...
+├── .env
+├── package.json
+└── README.md
+```
+
+## Installation and Setup
+
+### 1. Clone the Repository
+
+```bash
+git clone YOUR_FRONTEND_GITHUB_URL
+```
+
+### 2. Navigate to Frontend
+
+```bash
+cd frontend
+```
+
+### 3. Install Dependencies
+
+```bash
+npm install
+```
+
+### 4. Configure Environment Variables
+
+Create a `.env` file in the frontend root directory and configure the backend API URL according to your Axios configuration.
+
+### 5. Run the Development Server
+
+```bash
+npm run dev
+```
+
+The application will run at the local URL displayed in your terminal, usually:
+
+`http://localhost:5173`
+
+## Live Application
+
+Frontend: YOUR_FRONTEND_LIVE_URL
+
+Backend API: https://baby-store-5oel.onrender.com/api
+
+## GitHub Repositories
+
+Frontend: YOUR_FRONTEND_GITHUB_URL
+
+Backend: YOUR_BACKEND_GITHUB_URL
+
+## Developer
+
+MERN Stack E-commerce Project – Bellaby.

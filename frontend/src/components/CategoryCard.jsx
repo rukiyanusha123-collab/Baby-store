@@ -38,11 +38,11 @@ function CategoryCard({ name, image, category, description }) {
           {name}
         </h3>
 
-        <p className="mt-2 text-sm leading-6 text-[#9B858E]">
+        <p className="mt-2 text-sm leading-6 text-[#705B64]">
           {description}
         </p>
 
-        <p className="mt-3 text-sm font-semibold text-[#D97991] transition group-hover:text-[#C86682]">
+        <p className="mt-3 text-sm font-semibold text-[#96516F] transition group-hover:text-[#80445C]">
           Explore Collection →
         </p>
       </div>

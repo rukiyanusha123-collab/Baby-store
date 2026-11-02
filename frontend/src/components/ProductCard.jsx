@@ -63,11 +63,11 @@ function ProductCard({
           </h3>
 
           <div className="mt-2 flex items-center justify-between">
-            <p className="text-xl font-semibold text-[#C66F89]">
+            <p className="text-xl font-semibold text-[#8F536B]">
               ${product.price}
             </p>
 
-            <span className="text-sm text-[#568C79]">
+            <span className="text-sm text-[#356B58]">
               ★ {product.rating || '4.5'}
             </span>
           </div>
@@ -79,7 +79,7 @@ function ProductCard({
           <button
             type="button"
             onClick={handleAddToWishlist}
-            className="rounded-lg border border-pink-200 px-4 py-2 text-xl text-[#C66F89] transition hover:bg-pink-50"
+            className="rounded-lg border border-pink-200 px-4 py-2 text-xl text-[#8F536B] transition hover:bg-pink-50"
             aria-label="Add to wishlist"
           >
             ♡
@@ -88,7 +88,7 @@ function ProductCard({
           <button
             type="button"
             onClick={handleAddToCart}
-            className="flex-1 rounded-lg bg-[#D97991] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#C76580]"
+            className="flex-1 rounded-lg bg-[#D97991] px-4 py-2.5 text-sm font-medium text-[#3D2630] transition hover:bg-[#C76580]"
           >
             Add to Cart
           </button>

@@ -361,7 +361,7 @@ function Home() {
                 <button
                   type="button"
                   onClick={scrollToProducts}
-                  className="mt-7 inline-flex items-center gap-3 rounded-full bg-[#C982A2] px-6 py-3.5 text-sm font-bold text-white shadow-md shadow-[#C982A2]/20 transition duration-300 hover:-translate-y-1 hover:bg-[#B86F91] hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#C982A2] focus:ring-offset-2"
+                  className="mt-7 inline-flex items-center gap-3 rounded-full bg-[#C982A2] px-6 py-3.5 text-sm font-bold text-[#3D2630] shadow-md shadow-[#C982A2]/20 transition duration-300 hover:-translate-y-1 hover:bg-[#B86F91] hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#C982A2] focus:ring-offset-2"
                 >
                   Discover the collection
                   <span className="text-lg">→</span>

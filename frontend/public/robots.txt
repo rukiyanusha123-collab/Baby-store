@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://baby-store-beryl.vercel.app/sitemap.xml

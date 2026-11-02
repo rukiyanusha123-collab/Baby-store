@@ -2,7 +2,7 @@
 
 ## About the Project
 
-Bellaby is a MERN stack e-commerce application developed for shopping baby essentials. It provides a simple and user-friendly platform where customers can explore baby products, manage their cart and wishlist, place orders, and track their purchases.
+Bellaby is a MERN Stack e-commerce application developed for shopping baby essentials. It provides a simple and user-friendly platform where customers can explore baby products, manage their cart and wishlist, place orders, and track their purchases.
 
 The application also includes an admin dashboard for managing products, users, and orders.
 
@@ -36,6 +36,8 @@ The application also includes an admin dashboard for managing products, users, a
 - Remove cart items
 - Add and remove wishlist products
 - Checkout and place orders
+- Cash on Delivery option
+- Online Payment (Demo) option
 - View order history
 
 ### Admin Features
@@ -44,6 +46,12 @@ The application also includes an admin dashboard for managing products, users, a
 - View registered users
 - Manage customer orders
 - View dashboard analytics
+
+### Payment Options
+- Cash on Delivery (COD)
+- Online Payment (Demo)
+
+The online payment option is implemented as a simulated demo payment flow for testing purposes. It does not process real transactions or integrate with an actual payment gateway.
 
 ## Project Structure
 
@@ -98,15 +106,20 @@ npm run dev
 
 The application will run at the local URL displayed in your terminal, usually:
 
-`http://localhost:5173`
+```text
+http://localhost:5173
+```
 
 ## Live Application
 
-**Frontend:** To be added after confirming the deployed frontend URL.
+**Frontend:**  
+https://baby-store-beryl.vercel.app/
 
-**Backend:** https://baby-store-5oel.onrender.com
+**Backend:**  
+https://baby-store-5oel.onrender.com
 
-**Backend API:** https://baby-store-5oel.onrender.com/api
+**Backend API:**  
+https://baby-store-5oel.onrender.com/api
 
 ## GitHub Repository
 

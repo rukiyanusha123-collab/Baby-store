@@ -40,15 +40,15 @@ const productColors = {
 function SectionHeading({ eyebrow, title, highlight, description }) {
   return (
     <div className="relative z-10 mb-9 text-center sm:mb-11">
-      <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#BD7895] sm:text-sm">
+      <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[#8F536B] sm:text-sm">
         {eyebrow}
       </p>
       <h2 className="text-3xl font-bold leading-tight tracking-tight text-[#604653] sm:text-4xl lg:text-5xl">
         {title}{' '}
-        <span className="text-[#C982A2]">{highlight}</span>
+        <span className="text-[#96516F]">{highlight}</span>
       </h2>
       <div className="mx-auto mt-4 h-1 w-14 rounded-full bg-gradient-to-r from-[#F2A8C2] via-[#D9B8EA] to-[#A9DCCB]" />
-      <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-[#85717A] sm:text-base sm:leading-7">
+      <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-[#705B64] sm:text-base sm:leading-7">
         {description}
       </p>
     </div>
@@ -231,7 +231,7 @@ function Home() {
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FFF0F5] text-xl">♡</div>
               <div>
                 <h3 className="text-sm font-bold text-[#604653]">Made with Love</h3>
-                <p className="mt-1 text-xs text-[#957F88]">Thoughtful picks for little ones</p>
+                <p className="mt-1 text-xs text-[#75616A]">Thoughtful picks for little ones</p>
               </div>
             </div>
 
@@ -239,7 +239,7 @@ function Home() {
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#EAF5F0] text-xl">✿</div>
               <div>
                 <h3 className="text-sm font-bold text-[#604653]">Gentle Essentials</h3>
-                <p className="mt-1 text-xs text-[#957F88]">Comfort for every little moment</p>
+                <p className="mt-1 text-xs text-[#75616A]">Comfort for every little moment</p>
               </div>
             </div>
 
@@ -247,7 +247,7 @@ function Home() {
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F3EDFF] text-xl">✧</div>
               <div>
                 <h3 className="text-sm font-bold text-[#604653]">Little Happy Moments</h3>
-                <p className="mt-1 text-xs text-[#957F88]">Special finds for growing families</p>
+                <p className="mt-1 text-xs text-[#75616A]">Special finds for growing families</p>
               </div>
             </div>
           </section>
@@ -291,7 +291,7 @@ function Home() {
             {productsLoading ? (
               <div className="relative z-10 py-12 text-center">
                 <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#F2C8D8] border-t-[#C982A2]" />
-                <p className="mt-4 text-sm text-[#85717A]">
+                <p className="mt-4 text-sm text-[#705B64]">
                   Loading little treasures...
                 </p>
               </div>
@@ -300,7 +300,7 @@ function Home() {
                 <p className="font-semibold text-[#604653]">
                   Products couldn't be loaded.
                 </p>
-                <p className="mt-2 text-sm text-[#85717A]">
+                <p className="mt-2 text-sm text-[#705B64]">
                   Please check your connection and try refreshing the page.
                 </p>
                 <button
@@ -316,7 +316,7 @@ function Home() {
                 <p className="font-semibold text-[#604653]">
                   No products available right now.
                 </p>
-                <p className="mt-2 text-sm text-[#85717A]">
+                <p className="mt-2 text-sm text-[#705B64]">
                   Products added by the admin will appear here.
                 </p>
               </div>
@@ -340,19 +340,19 @@ function Home() {
 
             <div className="relative grid items-center gap-8 px-6 py-9 sm:px-9 sm:py-12 lg:grid-cols-2 lg:gap-12 lg:px-14 lg:py-14">
               <div className="relative z-10">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#F0D7E2] bg-white/80 px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] text-[#B97894]">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#F0D7E2] bg-white/80 px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] text-[#8F536B]">
                   <span>♡</span>
                   A little extra love
                 </span>
 
                 <h2 className="mt-5 max-w-xl text-3xl font-bold leading-tight tracking-tight text-[#604653] sm:text-4xl lg:text-5xl">
                   Tiny treasures,
-                  <span className="block text-[#C982A2]">
+                  <span className="block text-[#96516F]">
                     endless memories.
                   </span>
                 </h2>
 
-                <p className="mt-5 max-w-lg text-sm leading-7 text-[#85717A] sm:text-base">
+                <p className="mt-5 max-w-lg text-sm leading-7 text-[#705B64] sm:text-base">
                   Every little moment deserves something special. Explore
                   thoughtful baby essentials, adorable outfits and sweet
                   surprises made for life's most precious beginnings.
@@ -367,9 +367,9 @@ function Home() {
                   <span className="text-lg">→</span>
                 </button>
 
-                <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs font-medium text-[#987E89] sm:text-sm">
+                <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs font-medium text-[#75616A] sm:text-sm">
                   <span className="flex items-center gap-2">
-                    <span className="text-[#C982A2]">♡</span>
+                    <span className="text-[#96516F]">♡</span>
                     Picked with care
                   </span>
                   <span className="flex items-center gap-2">
@@ -390,7 +390,7 @@ function Home() {
                         alt="Adorable baby outfit"
                         className="h-48 w-full object-cover transition duration-500 hover:scale-105 sm:h-60"
                       />
-                      <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#8E6375]">
+                      <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#765064]">
                         Little outfits
                       </span>
                     </div>
@@ -405,13 +405,13 @@ function Home() {
                       </div>
 
                       <div className="flex flex-1 flex-col justify-center rounded-[22px] bg-gradient-to-br from-[#F2EAFB] to-[#FFF0F5] p-4 sm:p-5">
-                        <span className="text-2xl text-[#C982A2]">♡</span>
+                        <span className="text-2xl text-[#96516F]">♡</span>
                         <p className="mt-2 text-sm font-bold leading-5 text-[#604653] sm:text-base">
                           Small things.
                           <br />
                           Big love.
                         </p>
-                        <p className="mt-2 text-xs leading-5 text-[#957F88]">
+                        <p className="mt-2 text-xs leading-5 text-[#75616A]">
                           For every precious first.
                         </p>
                       </div>
@@ -423,15 +423,15 @@ function Home() {
                       <p className="text-sm font-bold text-[#604653]">
                         Made for your little one
                       </p>
-                      <p className="mt-1 text-xs text-[#957F88]">
+                      <p className="mt-1 text-xs text-[#75616A]">
                         Everyday comfort, endless cuddles
                       </p>
                     </div>
-                    <span className="text-2xl text-[#C982A2]">✿</span>
+                    <span className="text-2xl text-[#96516F]">✿</span>
                   </div>
                 </div>
 
-                <span className="absolute -right-2 -top-4 rotate-12 text-3xl text-[#C982A2]">♡</span>
+                <span className="absolute -right-2 -top-4 rotate-12 text-3xl text-[#96516F]">♡</span>
                 <span className="absolute -bottom-4 -left-3 -rotate-12 text-2xl text-[#A6D6C1]">✧</span>
               </div>
             </div>

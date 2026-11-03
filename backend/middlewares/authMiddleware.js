@@ -37,8 +37,7 @@ const authMiddleware = (req, res, next) => {
       success: false,
       message: 'Invalid or expired token. Please login again.',
     });
-    
+
   }
 };
-
 module.exports = authMiddleware;

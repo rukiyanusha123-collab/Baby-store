@@ -24,17 +24,8 @@ const money = (value) =>
   })}`;
 
 const getCartItems = (response) => {
-  const data = response?.data;
-
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.items)) return data.items;
-  if (Array.isArray(data?.cart?.items)) return data.cart.items;
-  if (Array.isArray(data?.data?.items)) return data.data.items;
-  if (Array.isArray(data?.data?.cart?.items)) return data.data.cart.items;
-
-  return [];
+  return response?.data?.cart?.items || [];
 };
-
 const getProduct = (item) =>
   item?.product || item?.productId || item;
 

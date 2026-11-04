@@ -85,6 +85,46 @@ function Cart() {
     });
   };
 
+  const handleQuantityChange = async (item, change) => {
+    const productId = getProductId(item);
+    const currentQuantity = Math.max(1, Number(item.quantity) || 1);
+    const newQuantity = currentQuantity + change;
+    const product = getProduct(item);
+    const stock = Number(product?.stock);
+
+    if (!productId || newQuantity < 1) return;
+
+    if (change > 0 && Number.isFinite(stock) && newQuantity > stock) {
+      toast.error('Maximum available stock reached.');
+      return;
+    }
+
+    const previousItems = cartItems;
+
+    // Update the quantity immediately in the UI.
+    setCartItems((items) =>
+      items.map((cartItem) =>
+        getProductId(cartItem) === productId
+          ? { ...cartItem, quantity: newQuantity }
+          : cartItem
+      )
+    );
+
+    try {
+      await axiosInstance.put(`/cart/${productId}`, {
+        quantity: newQuantity,
+      });
+    } catch (error) {
+      // Restore the previous quantity if the backend update fails.
+      setCartItems(previousItems);
+
+      toast.error(
+        error.response?.data?.message ||
+          'Unable to update product quantity.'
+      );
+    }
+  };
+
   const handleRemove = async (item) => {
     const productId = getProductId(item);
 
@@ -174,6 +214,8 @@ function Cart() {
                 const productId = getProductId(item) || `item-${index}`;
                 const quantity = Math.max(1, Number(item.quantity) || 1);
                 const price = Number(item.price ?? product?.price) || 0;
+                const stock = Number(product?.stock);
+                const isBusy = busyId === productId;
 
                 return (
                   <article
@@ -215,7 +257,36 @@ function Cart() {
                       </p>
 
                       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-[#8c7b76]">
-                        <span>Quantity: {quantity}</span>
+                        <span>Quantity</span>
+
+                        <div className="flex items-center gap-3 rounded-full border border-[#efd9df] bg-[#fff8f8] px-2 py-1">
+                          <button
+                            type="button"
+                            disabled={quantity <= 1}
+                            onClick={() => handleQuantityChange(item, -1)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-lg font-bold text-[#a66f77] transition hover:bg-[#f8e5e9] disabled:cursor-not-allowed disabled:opacity-40"
+                            aria-label="Decrease quantity"
+                          >
+                            −
+                          </button>
+
+                          <span className="min-w-5 text-center font-semibold text-[#594b48]">
+                            {quantity}
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={
+                              Number.isFinite(stock) && quantity >= stock
+                            }
+                            onClick={() => handleQuantityChange(item, 1)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-lg font-bold text-[#a66f77] transition hover:bg-[#f8e5e9] disabled:cursor-not-allowed disabled:opacity-40"
+                            aria-label="Increase quantity"
+                          >
+                            +
+                          </button>
+                        </div>
+
                         <span>•</span>
                         <span>{money(price)} each</span>
                       </div>
@@ -223,11 +294,11 @@ function Cart() {
                       <div className="mt-5 flex flex-wrap gap-3 sm:mt-auto sm:pt-5">
                         <button
                           type="button"
-                          disabled={busyId === productId}
+                          disabled={isBusy}
                           onClick={() => handleRemove(item)}
                           className="rounded-full border border-[#e8c9c5] px-5 py-2.5 text-sm font-semibold text-[#a66f77] transition hover:bg-[#fff0ed] disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          {busyId === productId ? 'Removing...' : 'Remove'}
+                          {isBusy ? 'Removing...' : 'Remove'}
                         </button>
 
                         <button

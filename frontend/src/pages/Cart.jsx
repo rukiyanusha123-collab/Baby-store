@@ -160,8 +160,8 @@ function Cart() {
             </p>
             <button
               type="button"
-              onClick={() => navigate('/home')}
-              className="mt-7 rounded-full bg-[#c98f96] px-7 py-3 font-semibold text-white transition hover:bg-[#b87982]"
+              onClick={() => navigate('/')}
+              className="mt-7 rounded-full bg-[#c98f96] px-7 py-3 font-semibold text-white transition hover:bg-[#a96375]"
             >
               Continue Shopping
             </button>
@@ -278,8 +278,8 @@ function Cart() {
 
               <button
                 type="button"
-                onClick={() => navigate('/home')}
-                className="mt-6 w-full rounded-full border border-[#e8c9c5] px-5 py-3 font-semibold text-[#a66f77] transition hover:bg-[#fff5f2]"
+                onClick={() => navigate('/')}
+                className="mt-6 w-full rounded-full border border-[#e8c9c5] px-5 py-3 font-semibold text-[#a66f77] transition duration-300 hover:border-[#c98f96] hover:bg-[#fcebed] hover:text-[#98566b] hover:shadow-sm"
               >
                 Continue Shopping
               </button>
@@ -293,4 +293,4 @@ function Cart() {
   );
 }
 
-export default Cart;  
+export default Cart;

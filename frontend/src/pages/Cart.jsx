@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast, { Toaster } from 'react-hot-toast';
@@ -279,16 +278,8 @@ function Cart() {
 
               <button
                 type="button"
-                onClick={() => navigate('/checkout')}
-                className="mt-6 w-full rounded-full bg-[#c98f96] px-5 py-3 font-semibold text-white transition hover:bg-[#b87982]"
-              >
-                Proceed to Checkout
-              </button>
-
-              <button
-                type="button"
                 onClick={() => navigate('/home')}
-                className="mt-3 w-full rounded-full border border-[#e8c9c5] px-5 py-3 font-semibold text-[#a66f77] transition hover:bg-[#fff5f2]"
+                className="mt-6 w-full rounded-full border border-[#e8c9c5] px-5 py-3 font-semibold text-[#a66f77] transition hover:bg-[#fff5f2]"
               >
                 Continue Shopping
               </button>
@@ -302,4 +293,4 @@ function Cart() {
   );
 }
 
-export default Cart;
+export default Cart;  

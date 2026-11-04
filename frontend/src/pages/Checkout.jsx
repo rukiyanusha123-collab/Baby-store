@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import toast, { Toaster } from 'react-hot-toast';
 import axiosInstance from '../api/axiosInstance';
@@ -23,16 +23,56 @@ const money = (value) =>
     maximumFractionDigits: 2,
   })}`;
 
+const getCartItems = (response) => {
+  const data = response?.data;
+
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.items)) return data.items;
+  if (Array.isArray(data?.cart?.items)) return data.cart.items;
+  if (Array.isArray(data?.data?.items)) return data.data.items;
+  if (Array.isArray(data?.data?.cart?.items)) return data.data.cart.items;
+
+  return [];
+};
+
+const getProduct = (item) =>
+  item?.product || item?.productId || item;
+
+const getProductId = (item) => {
+  const product = getProduct(item);
+  const id = product?._id || product?.id;
+
+  return typeof id === 'object' ? id?._id || id?.id : id;
+};
+
+const getQuantity = (item) =>
+  Math.max(1, Number(item?.quantity) || 1);
+
+const getItemPrice = (item) => {
+  const product = getProduct(item);
+  return Number(item?.price ?? product?.price) || 0;
+};
+
 function Checkout() {
   const location = useLocation();
   const navigate = useNavigate();
 
   const buyNow = location.state?.buyNow;
-  const product = buyNow?.product;
-  const productId = String(
-    buyNow?.productId || product?._id || product?.id || ''
+  const isBuyNow = Boolean(buyNow);
+
+  const buyNowProduct = buyNow?.product;
+  const buyNowProductId = String(
+    buyNow?.productId ||
+      buyNowProduct?._id ||
+      buyNowProduct?.id ||
+      ''
   );
-  const quantity = Math.max(1, Number(buyNow?.quantity) || 1);
+  const buyNowQuantity = Math.max(1, Number(buyNow?.quantity) || 1);
+
+  const [cartItems, setCartItems] = useState([]);
+  const [loadingCart, setLoadingCart] = useState(
+    () => !location.state?.buyNow
+  );
 
   const [address, setAddress] = useState(initialAddress);
   const [loadingAddress, setLoadingAddress] = useState(true);
@@ -47,6 +87,7 @@ function Checkout() {
     const loadAddress = async () => {
       try {
         const response = await axiosInstance.get('/users/me');
+
         const user =
           response.data?.user ||
           response.data?.data?.user ||
@@ -83,6 +124,72 @@ function Checkout() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isBuyNow) return;
+
+    let cancelled = false;
+
+    const loadCart = async () => {
+      try {
+        const response = await axiosInstance.get('/cart');
+
+        if (!cancelled) {
+          setCartItems(getCartItems(response));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(
+            error.response?.data?.message ||
+              'Unable to load your cart.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingCart(false);
+        }
+      }
+    };
+
+    loadCart();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isBuyNow]);
+
+  const checkoutItems = useMemo(() => {
+    if (isBuyNow) {
+      if (!buyNowProductId) return [];
+
+      return [
+        {
+          product: buyNowProduct,
+          productId: buyNowProductId,
+          quantity: buyNowQuantity,
+          price: Number(buyNowProduct?.price) || 0,
+        },
+      ];
+    }
+
+    return cartItems;
+  }, [
+    isBuyNow,
+    buyNowProduct,
+    buyNowProductId,
+    buyNowQuantity,
+    cartItems,
+  ]);
+
+  const totalItems = checkoutItems.reduce(
+    (total, item) => total + getQuantity(item),
+    0
+  );
+
+  const totalPrice = checkoutItems.reduce(
+    (total, item) => total + getItemPrice(item) * getQuantity(item),
+    0
+  );
+
   const handleChange = (event) => {
     const { name, value } = event.target;
 
@@ -96,13 +203,19 @@ function Checkout() {
     setPlacingOrder(true);
 
     try {
-      await axiosInstance.post('/orders', {
-        shippingAddress,
-        buyNow: {
-          productId,
-          quantity,
-        },
-      });
+      const orderData = isBuyNow
+        ? {
+            shippingAddress,
+            buyNow: {
+              productId: buyNowProductId,
+              quantity: buyNowQuantity,
+            },
+          }
+        : {
+            shippingAddress,
+          };
+
+      await axiosInstance.post('/orders', orderData);
 
       toast.success('Order placed successfully! 💗');
 
@@ -123,8 +236,13 @@ function Checkout() {
   const handlePlaceOrder = async (event) => {
     event.preventDefault();
 
-    if (!productId || productId === 'undefined') {
-      toast.error('Please go back and click Buy Now on a product.');
+    if (checkoutItems.length === 0) {
+      toast.error('Your cart is empty.');
+      return;
+    }
+
+    if (checkoutItems.some((item) => !getProductId(item))) {
+      toast.error('Some product details are unavailable.');
       return;
     }
 
@@ -195,6 +313,8 @@ function Checkout() {
     { name: 'pincode', label: 'PIN Code', placeholder: '6-digit PIN code' },
   ];
 
+  const isLoading = loadingAddress || loadingCart;
+
   return (
     <div className="min-h-screen bg-[#fff8f7] text-[#674c53]">
       <Toaster position="top-center" />
@@ -207,19 +327,23 @@ function Checkout() {
           </p>
           <h1 className="mt-2 text-3xl font-bold">Checkout</h1>
           <p className="mt-2 text-sm text-[#927780]">
-            Confirm your delivery address and order your selected product.
+            Confirm your delivery address and order your selected products.
           </p>
         </div>
 
-        {!productId ? (
+        {isLoading ? (
+          <section className="rounded-3xl border border-[#f1dce2] bg-white p-10 text-center shadow-sm">
+            <p className="font-semibold">Loading your checkout...</p>
+          </section>
+        ) : checkoutItems.length === 0 ? (
           <section className="rounded-3xl border border-[#f1dce2] bg-white p-8 text-center shadow-sm">
-            <h2 className="text-xl font-bold">No product selected</h2>
+            <h2 className="text-xl font-bold">No products selected</h2>
             <p className="mt-3 text-sm text-[#927780]">
-              Open a product and select Buy Now to order it directly.
+              Your cart is empty. Add products before proceeding to checkout.
             </p>
             <button
               type="button"
-              onClick={() => navigate('/home')}
+              onClick={() => navigate('/')}
               className="mt-6 rounded-xl bg-[#b96d87] px-6 py-3 font-semibold text-white"
             >
               Continue Shopping
@@ -248,6 +372,7 @@ function Checkout() {
                     >
                       {field.label} *
                     </label>
+
                     <input
                       id={field.name}
                       name={field.name}
@@ -273,46 +398,64 @@ function Checkout() {
             <aside className="rounded-3xl border border-[#f0dfe3] bg-white p-6 shadow-sm lg:sticky lg:top-6">
               <h2 className="text-xl font-bold">Order Summary</h2>
 
-              <div className="mt-5 flex gap-4">
-                <div className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-[#fbeef0]">
-                  {product?.image ? (
-                    <img
-                      src={product.image}
-                      alt={product?.name || 'Selected product'}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-3xl">
-                      ♡
-                    </div>
-                  )}
-                </div>
+              <div className="mt-5 max-h-80 space-y-4 overflow-y-auto">
+                {checkoutItems.map((item, index) => {
+                  const product = getProduct(item);
+                  const quantity = getQuantity(item);
+                  const price = getItemPrice(item);
 
-                <div className="min-w-0">
-                  <p className="font-bold">
-                    {product?.name || 'Selected product'}
-                  </p>
-                  <p className="mt-2 text-sm text-[#927780]">
-                    Quantity: {quantity}
-                  </p>
-                  <p className="mt-1 font-semibold text-[#b96d87]">
-                    {money(product?.price)}
-                  </p>
-                </div>
+                  return (
+                    <div
+                      key={getProductId(item) || index}
+                      className="flex gap-4"
+                    >
+                      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-[#fbeef0]">
+                        {product?.image ? (
+                          <img
+                            src={product.image}
+                            alt={product?.name || 'Selected product'}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-3xl">
+                            ♡
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">
+                          {product?.name || 'Selected product'}
+                        </p>
+                        <p className="mt-1 text-sm text-[#927780]">
+                          Quantity: {quantity}
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-[#b96d87]">
+                          {money(price * quantity)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="my-6 border-t border-dashed border-[#efd9df]" />
 
-              <div className="flex justify-between text-sm">
-                <span className="text-[#927780]">Subtotal</span>
-                <span className="font-semibold">
-                  {money(Number(product?.price || 0) * quantity)}
-                </span>
-              </div>
+              <div className="space-y-4 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-[#927780]">Products</span>
+                  <span className="font-semibold">{totalItems} items</span>
+                </div>
 
-              <div className="mt-4 flex justify-between text-sm">
-                <span className="text-[#927780]">Shipping</span>
-                <span className="font-semibold text-green-700">Free</span>
+                <div className="flex justify-between">
+                  <span className="text-[#927780]">Subtotal</span>
+                  <span className="font-semibold">{money(totalPrice)}</span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-[#927780]">Shipping</span>
+                  <span className="font-semibold text-green-700">Free</span>
+                </div>
               </div>
 
               <div className="my-6 border-t border-[#efd9df]" />
@@ -320,7 +463,7 @@ function Checkout() {
               <div className="flex items-center justify-between gap-3">
                 <span className="font-bold">Total</span>
                 <span className="text-xl font-bold text-[#b96d87]">
-                  {money(Number(product?.price || 0) * quantity)}
+                  {money(totalPrice)}
                 </span>
               </div>
 
@@ -358,7 +501,7 @@ function Checkout() {
 
               <button
                 type="submit"
-                disabled={placingOrder || loadingAddress}
+                disabled={placingOrder || isLoading}
                 className="mt-7 w-full rounded-xl bg-[#b96d87] px-5 py-3.5 font-semibold text-white transition hover:bg-[#a85c76] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {placingOrder
@@ -378,7 +521,9 @@ function Checkout() {
               </button>
 
               <p className="mt-4 text-center text-xs text-[#927780]">
-                Buy Now orders only the selected product. It is not added to your cart.
+                {isBuyNow
+                  ? 'Only your selected product will be ordered.'
+                  : 'All products in your cart will be placed in one order.'}
               </p>
             </aside>
           </form>
@@ -400,7 +545,7 @@ function Checkout() {
             <div className="my-6 rounded-2xl bg-[#fff8f8] p-4">
               <p className="text-sm text-[#927780]">Amount to pay</p>
               <p className="mt-1 text-2xl font-bold text-[#b96d87]">
-                {money(Number(product?.price || 0) * quantity)}
+                {money(totalPrice)}
               </p>
             </div>
 

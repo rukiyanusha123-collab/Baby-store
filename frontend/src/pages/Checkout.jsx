@@ -25,7 +25,7 @@ const money = (value) =>
 
 const getCartItems = (response) => {
   return response?.data?.cart?.items || [];
-};
+};  
 const getProduct = (item) =>
   item?.product || item?.productId || item;
 
